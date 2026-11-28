@@ -1,0 +1,5 @@
+alcohol,nighttime,n,fatal_count,fatal_proportion,alcohol_label,lighting_label
+0,0,27324,6392,0.23393353828136437,No Alcohol,Daytime
+0,1,14386,4195,0.2916029473098846,No Alcohol,Nighttime
+1,0,2847,914,0.3210396909027046,Alcohol Involved,Daytime
+1,1,7184,2694,0.375,Alcohol Involved,Nighttime
