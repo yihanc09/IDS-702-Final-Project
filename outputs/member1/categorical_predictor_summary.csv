@@ -1,0 +1,9 @@
+predictor,group,n,fatal_count,fatal_proportion,group_label
+Alcohol Involvement,0,41710,10587,0.25382402301606327,No
+Alcohol Involvement,1,10031,3608,0.3596849765726249,Yes
+Motorcycle Involvement,0,44434,12541,0.2822388261241392,No
+Motorcycle Involvement,1,7307,1654,0.2263582865745176,Yes
+Lighting Conditions,0,30171,7306,0.24215306088628152,Daytime
+Lighting Conditions,1,21570,6889,0.3193787668057487,Nighttime
+Speed-Related Crashes,0,42743,10944,0.2560419249935662,No
+Speed-Related Crashes,1,8998,3251,0.36130251166925986,Yes

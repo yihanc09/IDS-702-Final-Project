@@ -3,6 +3,7 @@
 title: "Member 1 - Data Preparation and EDA"
 author: "Yihan Wang"
 format: html
+bibliography: ../references/member1_references.bib
 execute:
   echo: true
   warning: true
@@ -839,4 +840,789 @@ stopifnot(
 )
 
 cat("Analytical data exported successfully.")
+```
+
+# 8. Descriptive Statistics
+
+## 8.1 Summary by Crash Severity
+
+```{r}
+#| label: m1-descriptive-statistics
+
+# Format categorical variables as count (percentage)
+format_binary <- function(x) {
+  sprintf(
+    "%s (%.1f%%)",
+    scales::comma(sum(x == 1)),
+    100 * mean(x == 1)
+  )
+}
+
+# Format numerical variables as mean (SD)
+format_mean_sd <- function(x) {
+  sprintf(
+    "%.2f (%.2f)",
+    mean(x),
+    sd(x)
+  )
+}
+
+# Format numerical variables as median [Q1, Q3]
+format_median_iqr <- function(x) {
+  q <- quantile(x, c(0.25, 0.50, 0.75))
+
+  sprintf(
+    "%.0f [%.0f, %.0f]",
+    q[2], q[1], q[3]
+  )
+}
+
+# Generate descriptive statistics for any subset
+describe_crashes <- function(data) {
+  c(
+    scales::comma(nrow(data)),
+    format_binary(data$alcohol),
+    format_binary(data$speeding),
+    format_binary(data$nighttime),
+    format_binary(data$motorcycle),
+    format_mean_sd(data$num_vehicles),
+    format_median_iqr(data$num_vehicles),
+    format_median_iqr(data$year)
+  )
+}
+
+# Create descriptive statistics table
+table_descriptive <- tibble(
+  Characteristic = c(
+    "Number of crashes",
+    "Alcohol involvement, n (%)",
+    "Speed-related crashes, n (%)",
+    "Nighttime crashes, n (%)",
+    "Motorcycle involvement, n (%)",
+    "Number of vehicles, mean (SD)",
+    "Number of vehicles, median [Q1, Q3]",
+    "Year, median [Q1, Q3]"
+  ),
+
+  Overall = describe_crashes(
+    analysis_data
+  ),
+
+  `Serious Injury` = describe_crashes(
+    filter(analysis_data, fatal == 0)
+  ),
+
+  Fatal = describe_crashes(
+    filter(analysis_data, fatal == 1)
+  )
+)
+
+knitr::kable(
+  table_descriptive,
+  align = c("l", "c", "c", "c"),
+  caption = paste(
+    "Descriptive characteristics of severe",
+    "traffic crashes in North Carolina, 2016-2025."
+  )
+)
+```
+
+Percentages are calculated within each column.
+SD denotes standard deviation; Q1 and Q3 denote
+the first and third quartiles, respectively.
+
+# 9. Exploratory Data Analysis
+
+## 9.1 Visualization Settings
+
+```{r}
+#| label: m1-plot-settings
+
+color_injury <- "#8DA9C4"
+color_fatal <- "#C47B48"
+color_day <- "#D9A441"
+color_night <- "#355C7D"
+
+theme_project <- theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(
+      face = "bold",
+      size = 14
+    ),
+    plot.subtitle = element_text(
+      size = 10,
+      color = "grey40"
+    ),
+    plot.caption = element_text(
+      size = 9,
+      color = "grey40",
+      hjust = 0
+    ),
+    panel.grid.minor = element_blank(),
+    legend.position = "bottom",
+    axis.title = element_text(size = 11),
+    strip.text = element_text(face = "bold"),
+    plot.title.position = "plot"
+  )
+
+sample_caption <- paste0(
+  "Source: NCDOT Severe Crash Data, 2016-2025. ",
+  "Analytical sample: N = ",
+  scales::comma(nrow(analysis_data)),
+  "."
+)
+```
+
+## 9.2 Crash Severity Distribution
+
+```{r}
+#| label: m1-fig-outcome
+#| fig-width: 6.5
+#| fig-height: 3.8
+
+outcome_summary <- analysis_data |>
+  mutate(
+    severity = factor(
+      fatal,
+      levels = c(0, 1),
+      labels = c("Serious Injury", "Fatal")
+    )
+  ) |>
+  count(severity, name = "count") |>
+  mutate(
+    proportion = count / sum(count),
+    label = paste0(
+      scales::comma(count),
+      "\n",
+      scales::percent(proportion, accuracy = 0.1)
+    )
+  )
+
+fig_outcome <- ggplot(
+  outcome_summary,
+  aes(
+    x = severity,
+    y = proportion,
+    fill = severity
+  )
+) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(label = label),
+    vjust = -0.35,
+    size = 3.8
+  ) +
+  scale_fill_manual(
+    values = c(
+      "Serious Injury" = color_injury,
+      "Fatal" = color_fatal
+    )
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    limits = c(0, 1)
+  ) +
+  labs(
+    title = "Distribution of Crash Severity",
+    subtitle = "Fatal and serious-injury crashes",
+    x = NULL,
+    y = "Percentage of severe crashes",
+    caption = sample_caption
+  ) +
+  theme_project +
+  theme(legend.position = "none")
+
+fig_outcome
+```
+
+## 9.3 Fatal Proportions by Crash Characteristics
+
+```{r}
+#| label: m1-fig-predictors
+#| fig-width: 7
+#| fig-height: 5
+
+predictor_labels <- c(
+  alcohol = "Alcohol Involvement",
+  speeding = "Speed-Related Crashes",
+  nighttime = "Lighting Conditions",
+  motorcycle = "Motorcycle Involvement"
+)
+
+predictor_summary <- analysis_data |>
+  select(
+    fatal,
+    alcohol,
+    speeding,
+    nighttime,
+    motorcycle
+  ) |>
+  pivot_longer(
+    cols = -fatal,
+    names_to = "predictor",
+    values_to = "group"
+  ) |>
+  group_by(predictor, group) |>
+  summarise(
+    n = n(),
+    fatal_count = sum(fatal),
+    fatal_proportion = mean(fatal),
+    .groups = "drop"
+  ) |>
+  mutate(
+    group_label = case_when(
+      predictor == "nighttime" & group == 0 ~ "Daytime",
+      predictor == "nighttime" & group == 1 ~ "Nighttime",
+      group == 0 ~ "No",
+      group == 1 ~ "Yes"
+    ),
+
+    predictor = factor(
+      predictor,
+      levels = names(predictor_labels),
+      labels = unname(predictor_labels)
+    ),
+
+    group_label = factor(
+      group_label,
+      levels = c("No", "Yes", "Daytime", "Nighttime")
+    )
+  )
+
+fig_eda <- ggplot(
+  predictor_summary,
+  aes(
+    x = group_label,
+    y = fatal_proportion,
+    fill = factor(group)
+  )
+) +
+  geom_col(width = 0.6) +
+  geom_text(
+    aes(
+      label = scales::percent(
+        fatal_proportion,
+        accuracy = 0.1
+      )
+    ),
+    vjust = -0.4,
+    size = 3.5
+  ) +
+  facet_wrap(
+    ~ predictor,
+    scales = "free_x",
+    ncol = 2
+  ) +
+  scale_fill_manual(
+    values = c(
+      "0" = color_injury,
+      "1" = color_fatal
+    )
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  labs(
+    title = "Fatal Proportions by Crash Characteristics",
+    subtitle = "Unadjusted comparisons among severe crashes",
+    x = NULL,
+    y = "Fatal crash proportion",
+    caption = sample_caption
+  ) +
+  theme_project +
+  theme(legend.position = "none")
+
+fig_eda
+
+knitr::kable(
+  predictor_summary,
+  digits = 4
+)
+```
+
+## 9.4 Alcohol Involvement and Lighting Conditions
+
+```{r}
+#| label: m1-fig-alcohol-lighting
+#| fig-width: 6.5
+#| fig-height: 4.3
+
+alcohol_lighting_summary <- analysis_data |>
+  group_by(alcohol, nighttime) |>
+  summarise(
+    n = n(),
+    fatal_count = sum(fatal),
+    fatal_proportion = mean(fatal),
+    .groups = "drop"
+  ) |>
+  mutate(
+    alcohol_label = factor(
+      alcohol,
+      levels = c(0, 1),
+      labels = c(
+        "No Alcohol",
+        "Alcohol Involved"
+      )
+    ),
+
+    lighting_label = factor(
+      nighttime,
+      levels = c(0, 1),
+      labels = c("Daytime", "Nighttime")
+    )
+  )
+
+fig_alcohol_lighting <- ggplot(
+  alcohol_lighting_summary,
+  aes(
+    x = lighting_label,
+    y = fatal_proportion,
+    fill = alcohol_label
+  )
+) +
+  geom_col(
+    position = position_dodge(width = 0.75),
+    width = 0.65
+  ) +
+  geom_text(
+    aes(
+      label = scales::percent(
+        fatal_proportion,
+        accuracy = 0.1
+      )
+    ),
+    position = position_dodge(width = 0.75),
+    vjust = -0.4,
+    size = 3.8
+  ) +
+  scale_fill_manual(
+    values = c(
+      "No Alcohol" = color_injury,
+      "Alcohol Involved" = color_fatal
+    )
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  labs(
+    title = "Fatal Proportions by Alcohol and Lighting",
+    subtitle = "Unadjusted comparisons within daytime and nighttime crashes",
+    x = "Lighting condition",
+    y = "Fatal crash proportion",
+    fill = NULL,
+    caption = sample_caption
+  ) +
+  theme_project
+
+fig_alcohol_lighting
+
+knitr::kable(
+  alcohol_lighting_summary |>
+    select(
+      alcohol_label,
+      lighting_label,
+      n,
+      fatal_count,
+      fatal_proportion
+    ),
+  digits = 4
+)
+```
+
+## 9.5 Distribution of Vehicle Counts
+
+```{r}
+#| label: m1-fig-vehicle-distribution
+#| fig-width: 6.5
+#| fig-height: 4
+
+vehicle_summary <- analysis_data |>
+  mutate(
+    vehicle_group = if_else(
+      num_vehicles >= 5,
+      "5+",
+      as.character(num_vehicles)
+    ),
+
+    vehicle_group = factor(
+      vehicle_group,
+      levels = c("1", "2", "3", "4", "5+")
+    )
+  ) |>
+  count(vehicle_group, name = "n") |>
+  mutate(
+    proportion = n / sum(n)
+  )
+
+fig_vehicle_distribution <- ggplot(
+  vehicle_summary,
+  aes(
+    x = vehicle_group,
+    y = proportion
+  )
+) +
+  geom_col(
+    fill = color_night,
+    width = 0.65
+  ) +
+  geom_text(
+    aes(
+      label = scales::percent(
+        proportion,
+        accuracy = 0.1
+      )
+    ),
+    vjust = -0.4,
+    size = 3.6
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0, 0.15))
+  ) +
+  labs(
+    title = "Distribution of Vehicles Involved",
+    subtitle = "Vehicle counts of five or more are grouped for display only",
+    x = "Number of vehicles",
+    y = "Percentage of severe crashes",
+    caption = sample_caption
+  ) +
+  theme_project
+
+fig_vehicle_distribution
+
+knitr::kable(
+  vehicle_summary,
+  digits = 4
+)
+
+cat(
+  "Percentage involving one or two vehicles:",
+  scales::percent(
+    mean(analysis_data$num_vehicles %in% c(1, 2)),
+    accuracy = 0.01
+  )
+)
+```
+
+## 9.6 Fatal Proportions by Vehicle Count
+
+```{r}
+#| label: m1-fig-vehicle-fatal
+#| fig-width: 6.5
+#| fig-height: 4.2
+
+# Wilson confidence intervals for binomial proportions
+wilson_lower <- function(k, n) {
+  p <- k / n
+  z <- qnorm(0.975)
+
+  (
+    p + z^2 / (2 * n) -
+      z * sqrt(
+        p * (1 - p) / n +
+          z^2 / (4 * n^2)
+      )
+  ) / (1 + z^2 / n)
+}
+
+wilson_upper <- function(k, n) {
+  p <- k / n
+  z <- qnorm(0.975)
+
+  (
+    p + z^2 / (2 * n) +
+      z * sqrt(
+        p * (1 - p) / n +
+          z^2 / (4 * n^2)
+      )
+  ) / (1 + z^2 / n)
+}
+
+vehicle_fatal_summary <- analysis_data |>
+  mutate(
+    vehicle_group = if_else(
+      num_vehicles >= 5,
+      "5+",
+      as.character(num_vehicles)
+    ),
+
+    vehicle_group = factor(
+      vehicle_group,
+      levels = c("1", "2", "3", "4", "5+")
+    )
+  ) |>
+  group_by(vehicle_group) |>
+  summarise(
+    n = n(),
+    fatal_count = sum(fatal),
+    fatal_proportion = mean(fatal),
+    .groups = "drop"
+  ) |>
+  mutate(
+    ci_lower = wilson_lower(fatal_count, n),
+    ci_upper = wilson_upper(fatal_count, n)
+  )
+
+fig_vehicle_fatal <- ggplot(
+  vehicle_fatal_summary,
+  aes(
+    x = vehicle_group,
+    y = fatal_proportion,
+    group = 1
+  )
+) +
+  geom_line(
+    color = color_night,
+    linewidth = 0.8
+  ) +
+  geom_errorbar(
+    aes(
+      ymin = ci_lower,
+      ymax = ci_upper
+    ),
+    width = 0.12,
+    color = color_night
+  ) +
+  geom_point(
+    color = color_night,
+    size = 3
+  ) +
+  geom_text(
+    aes(
+      label = paste0(
+        "n = ",
+        scales::comma(n)
+      )
+    ),
+    vjust = -1.5,
+    size = 3
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0.1, 0.2))
+  ) +
+  labs(
+    title = "Fatal Proportions by Vehicle Count",
+    subtitle = "Observed proportions with 95% Wilson confidence intervals",
+    x = "Number of vehicles",
+    y = "Fatal crash proportion",
+    caption = paste(
+      sample_caption,
+      "Counts of five or more are grouped for display.",
+      sep = "\n"
+    )
+  ) +
+  theme_project
+
+fig_vehicle_fatal
+
+knitr::kable(
+  vehicle_fatal_summary,
+  digits = 4
+)
+```
+
+## 9.7 Annual Fatal Proportions
+
+```{r}
+#| label: m1-fig-year
+#| fig-width: 7
+#| fig-height: 4.2
+
+year_fatal_summary <- analysis_data |>
+  group_by(year) |>
+  summarise(
+    n = n(),
+    fatal_count = sum(fatal),
+    fatal_proportion = mean(fatal),
+    .groups = "drop"
+  ) |>
+  mutate(
+    ci_lower = wilson_lower(fatal_count, n),
+    ci_upper = wilson_upper(fatal_count, n)
+  )
+
+fig_year <- ggplot(
+  year_fatal_summary,
+  aes(
+    x = year,
+    y = fatal_proportion
+  )
+) +
+  geom_ribbon(
+    aes(
+      ymin = ci_lower,
+      ymax = ci_upper
+    ),
+    fill = color_night,
+    alpha = 0.15
+  ) +
+  geom_line(
+    color = color_night,
+    linewidth = 1
+  ) +
+  geom_point(
+    color = color_night,
+    size = 2.7
+  ) +
+  scale_x_continuous(
+    breaks = 2016:2025
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    expand = expansion(mult = c(0.1, 0.15))
+  ) +
+  labs(
+    title = "Annual Fatal Proportions, 2016-2025",
+    subtitle = "Observed proportions with pointwise 95% confidence intervals",
+    x = "Year",
+    y = "Fatal crash proportion",
+    caption = sample_caption
+  ) +
+  theme_project
+
+fig_year
+
+knitr::kable(
+  year_fatal_summary,
+  digits = 4
+)
+```
+
+# 10. Export Descriptive Statistics and EDA
+
+```{r}
+#| label: m1-export-eda
+
+output_dir <- file.path(
+  project_root,
+  "outputs",
+  "member1"
+)
+
+dir.create(
+  output_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Organize all EDA figures
+eda_figures <- list(
+  fig01_crash_severity = fig_outcome,
+  fig02_categorical_predictors = fig_eda,
+  fig03_alcohol_lighting = fig_alcohol_lighting,
+  fig04_vehicle_distribution = fig_vehicle_distribution,
+  fig05_vehicle_fatal_proportion = fig_vehicle_fatal,
+  fig06_annual_fatal_proportion = fig_year
+)
+
+# Export figures in PNG and PDF formats
+for (figure_name in names(eda_figures)) {
+
+  figure_height <- if (
+    figure_name == "fig02_categorical_predictors"
+  ) 5 else 4.2
+
+  ggsave(
+    filename = file.path(
+      output_dir,
+      paste0(figure_name, ".png")
+    ),
+    plot = eda_figures[[figure_name]],
+    width = 7,
+    height = figure_height,
+    dpi = 300,
+    bg = "white"
+  )
+
+  ggsave(
+    filename = file.path(
+      output_dir,
+      paste0(figure_name, ".pdf")
+    ),
+    plot = eda_figures[[figure_name]],
+    width = 7,
+    height = figure_height,
+    bg = "white"
+  )
+}
+
+# Export numerical summaries
+write_csv(
+  table_descriptive,
+  file.path(
+    output_dir,
+    "table_descriptive.csv"
+  )
+)
+
+write_csv(
+  predictor_summary,
+  file.path(
+    output_dir,
+    "categorical_predictor_summary.csv"
+  )
+)
+
+write_csv(
+  alcohol_lighting_summary,
+  file.path(
+    output_dir,
+    "alcohol_lighting_summary.csv"
+  )
+)
+
+write_csv(
+  vehicle_summary,
+  file.path(
+    output_dir,
+    "vehicle_distribution.csv"
+  )
+)
+
+write_csv(
+  vehicle_fatal_summary,
+  file.path(
+    output_dir,
+    "vehicle_fatal_summary.csv"
+  )
+)
+
+write_csv(
+  year_fatal_summary,
+  file.path(
+    output_dir,
+    "year_fatal_summary.csv"
+  )
+)
+
+
+# Verify all exported files
+exported_files <- list.files(output_dir)
+
+print(exported_files)
+
+stopifnot(
+  length(eda_figures) == 6,
+  length(list.files(
+    output_dir,
+    pattern = "^fig0[1-6]_.*\\.png$"
+  )) == 6,
+  length(list.files(
+    output_dir,
+    pattern = "^fig0[1-6]_.*\\.pdf$"
+  )) == 6,
+  sum(outcome_summary$count) == nrow(analysis_data),
+  sum(alcohol_lighting_summary$n) == nrow(analysis_data),
+  sum(vehicle_summary$n) == nrow(analysis_data),
+  sum(year_fatal_summary$n) == nrow(analysis_data)
+)
+
+cat(
+  "All six EDA figures and six summary tables",
+  "were exported successfully."
+)
+  
 ```
