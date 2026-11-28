@@ -1,0 +1,842 @@
+
+---
+title: "Member 1 - Data Preparation and EDA"
+author: "Yihan Wang"
+format: html
+execute:
+  echo: true
+  warning: true
+  message: false
+---
+
+# 1. Setup
+
+```{r}
+#| label: m1-setup
+
+library(tidyverse)
+library(lubridate)
+library(knitr)
+library(scales)
+```
+
+# 2. Data Import
+
+```{r}
+#| label: m1-data-import
+
+data_path <- "../data/nc_crashes.csv"
+
+if (!file.exists(data_path)) {
+  data_path <- "data/nc_crashes.csv"
+}
+
+stopifnot(file.exists(data_path))
+
+crashes_raw <- read_csv(
+  data_path,
+  show_col_types = FALSE
+)
+
+dim(crashes_raw)
+names(crashes_raw)
+glimpse(crashes_raw)
+```
+
+# 3. Data Quality Assessment
+
+## 3.1 Missing Values
+
+```{r}
+#| label: m1-missing-values
+
+missing_summary <- crashes_raw |>
+  summarise(
+    across(everything(), ~ sum(is.na(.)))
+  ) |>
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "missing_n"
+  ) |>
+  mutate(
+    missing_pct = round(
+      100 * missing_n / nrow(crashes_raw),
+      2
+    )
+  ) |>
+  arrange(desc(missing_n))
+
+knitr::kable(
+  missing_summary,
+  col.names = c(
+    "Variable",
+    "Missing Count",
+    "Missing Percentage"
+  )
+)
+```
+
+## 3.2 Categorical Variable Inspection
+
+```{r}
+#| label: m1-categorical-inspection
+
+categorical_variables <- c(
+  "Crash_Seve",
+  "Alcohol_Re",
+  "Speed_Rela",
+  "Light_Cond",
+  "Motorcycle",
+  "Weather",
+  "Road_Condi",
+  "Crash_Type",
+  "Day_of_Wee",
+  "Unbelted_D",
+  "Heavy_Truc"
+)
+
+for (variable in categorical_variables) {
+
+  cat("\n", variable, "\n")
+
+  print(
+    table(
+      crashes_raw[[variable]],
+      useNA = "ifany"
+    )
+  )
+}
+```
+
+## 3.3 Numerical Variable Inspection
+
+```{r}
+#| label: m1-vehicle-inspection
+
+summary(crashes_raw$Num_Vehicl)
+
+vehicle_distribution <- crashes_raw |>
+  count(Num_Vehicl, name = "count") |>
+  mutate(
+    percentage = round(
+      100 * count / sum(count),
+      2
+    )
+  )
+
+knitr::kable(vehicle_distribution)
+```
+
+```{r}
+#| label: m1-date-inspection
+
+date_check <- lubridate::mdy(
+  stringr::str_remove(
+    stringr::str_trim(crashes_raw$Date),
+    "\\.$"
+  ),
+  quiet = TRUE
+)
+
+# Check parsed dates
+head(date_check, 10)
+
+# Check date range
+range(date_check, na.rm = TRUE)
+
+# Check missing original dates
+sum(is.na(crashes_raw$Date))
+
+# Check date parsing failures
+sum(
+  is.na(date_check) &
+    !is.na(crashes_raw$Date)
+)
+
+# Check annual distribution
+year_distribution <- tibble(
+  year = lubridate::year(date_check)
+) |>
+  count(year, name = "count") |>
+  mutate(
+    percentage = round(
+      100 * count / sum(count),
+      2
+    )
+  )
+
+knitr::kable(year_distribution)
+```
+
+## 3.4 Duplicate Record Inspection
+
+```{r}
+#| label: m1-duplicate-inspection
+
+duplicate_summary <- tibble(
+  metric = c(
+    "Total observations",
+    "Unique non-missing crash IDs",
+    "Missing crash IDs",
+    "Duplicated non-missing crash IDs",
+    "Completely duplicated rows"
+  ),
+  count = c(
+    nrow(crashes_raw),
+    n_distinct(crashes_raw$Crash_ID, na.rm = TRUE),
+    sum(is.na(crashes_raw$Crash_ID)),
+    sum(
+      duplicated(crashes_raw$Crash_ID) &
+        !is.na(crashes_raw$Crash_ID)
+    ),
+    sum(duplicated(crashes_raw))
+  )
+)
+
+knitr::kable(duplicate_summary)
+
+duplicate_ids <- crashes_raw |>
+  filter(!is.na(Crash_ID)) |>
+  count(Crash_ID, name = "records") |>
+  filter(records > 1) |>
+  arrange(desc(records))
+
+head(duplicate_ids, 20)
+```
+
+## 3.5 Data Parsing Problems
+
+```{r}
+#| label: m1-parsing-problems
+
+parsing_problems <- readr::problems(crashes_raw)
+
+cat(
+  "Number of parsing problems:",
+  nrow(parsing_problems),
+  "\n"
+)
+
+head(parsing_problems, 20)
+```
+
+# 4. Data Cleaning and Variable Recoding
+
+## 4.1 Recode Analysis Variables
+
+```{r}
+#| label: m1-data-cleaning
+
+# Helper function for binary variables
+recode_binary <- function(x) {
+  case_when(
+    str_trim(x) == "Y" ~ 1L,
+    str_trim(x) == "N" ~ 0L,
+    TRUE ~ NA_integer_
+  )
+}
+
+crashes_clean <- crashes_raw |>
+  transmute(
+    # Crash identifier
+    crash_id = Crash_ID,
+
+    # Binary outcome
+    fatal = case_when(
+      Crash_Seve == "K" ~ 1L,
+      Crash_Seve == "A" ~ 0L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Binary predictors
+    alcohol = recode_binary(Alcohol_Re),
+    speeding = recode_binary(Speed_Rela),
+    motorcycle = recode_binary(Motorcycle),
+
+    # Preserve original lighting categories
+    light_original = str_trim(Light_Cond),
+
+    # Primary lighting classification
+    nighttime = case_when(
+      light_original == "Daylight" ~ 0L,
+      light_original %in% c(
+        "Dark - Lighted Roadway",
+        "Dark - Roadway Not Lighted",
+        "Dark - Unknown Lighting"
+      ) ~ 1L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Numerical predictor: vehicle count
+    num_vehicles = as.numeric(Num_Vehicl),
+
+    # Date and numerical year
+    crash_date = lubridate::mdy(
+      str_remove(str_trim(Date), "\\.$"),
+      quiet = TRUE
+    ),
+
+    year = lubridate::year(crash_date),
+    year_centered = year - 2016,
+
+    # Additional variables for sensitivity analysis
+    weather = factor(Weather),
+    road_condition = factor(Road_Condi),
+    crash_type = factor(Crash_Type),
+    county = factor(County_Nam),
+    day_of_week = factor(Day_of_Wee),
+
+    weekend = case_when(
+      Day_of_Wee %in% c(
+        "Saturday", "Sunday"
+      ) ~ 1L,
+      Day_of_Wee %in% c(
+        "Monday", "Tuesday", "Wednesday",
+        "Thursday", "Friday"
+      ) ~ 0L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Additional crash characteristics
+    unbelted = recode_binary(Unbelted_D),
+    heavy_truck = recode_binary(Heavy_Truc),
+    num_non_motorists = Num_Non_Mo,
+
+    # Geographic variables
+    longitude = Longitude,
+    latitude = Latitude
+  ) |>
+  mutate(
+    # Flag invalid vehicle counts
+    num_vehicles = if_else(
+      is.finite(num_vehicles) &
+        num_vehicles >= 1 &
+        num_vehicles == floor(num_vehicles),
+      num_vehicles,
+      NA_real_
+    ),
+
+    # Validate study period
+    year_centered = if_else(
+      year %in% 2016:2025,
+      as.numeric(year_centered),
+      NA_real_
+    )
+  )
+
+dim(crashes_clean)
+glimpse(crashes_clean)
+```
+
+## 4.2 Construct the Primary Analytical Dataset
+
+```{r}
+#| label: m1-analytical-sample
+
+primary_variables <- c(
+  "fatal",
+  "alcohol",
+  "speeding",
+  "nighttime",
+  "motorcycle",
+  "num_vehicles",
+  "year_centered"
+)
+
+# Identify missing values after recoding
+primary_missing <- crashes_clean |>
+  summarise(
+    across(
+      all_of(primary_variables),
+      ~ sum(is.na(.))
+    )
+  ) |>
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "missing_count"
+  )
+
+knitr::kable(primary_missing)
+
+# Construct the common analytical sample
+analysis_data <- crashes_clean |>
+  drop_na(all_of(primary_variables))
+
+# Verify analytical sample dimensions
+dim(analysis_data)
+
+# Verify primary model variables
+summary(
+  analysis_data |>
+    select(all_of(primary_variables))
+)
+
+# Data retention
+cat(
+  "Original sample:",
+  nrow(crashes_raw),
+  "\n"
+)
+
+cat(
+  "Analytical sample:",
+  nrow(analysis_data),
+  "\n"
+)
+
+cat(
+  "Excluded observations:",
+  nrow(crashes_raw) - nrow(analysis_data),
+  "\n"
+)
+
+cat(
+  "Retention percentage:",
+  round(
+    100 * nrow(analysis_data) /
+      nrow(crashes_raw),
+    2
+  ),
+  "%\n"
+)
+```
+
+# 5. Analytical Data Validation
+
+## 5.1 Verify Variable Coding
+
+```{r}
+#| label: m1-coding-validation
+
+binary_variables <- c(
+  "fatal",
+  "alcohol",
+  "speeding",
+  "nighttime",
+  "motorcycle"
+)
+
+for (variable in binary_variables) {
+  cat("\n", variable, "\n")
+
+  print(
+    table(
+      analysis_data[[variable]],
+      useNA = "ifany"
+    )
+  )
+}
+
+# Verify numerical predictors
+summary(analysis_data$num_vehicles)
+summary(analysis_data$year)
+summary(analysis_data$year_centered)
+
+# Vehicle count frequencies
+table(analysis_data$num_vehicles)
+
+# Year frequencies
+table(analysis_data$year)
+```
+
+## 5.2 Alcohol and Lighting Subgroups
+
+```{r}
+#| label: m1-interaction-subgroups
+
+interaction_groups <- analysis_data |>
+  group_by(alcohol, nighttime) |>
+  summarise(
+    total_crashes = n(),
+    fatal_crashes = sum(fatal == 1),
+    serious_injury_crashes = sum(fatal == 0),
+    fatal_percentage = round(
+      100 * mean(fatal),
+      2
+    ),
+    .groups = "drop"
+  ) |>
+  mutate(
+    alcohol = if_else(
+      alcohol == 1,
+      "Alcohol involved",
+      "No alcohol"
+    ),
+    nighttime = if_else(
+      nighttime == 1,
+      "Nighttime",
+      "Daytime"
+    )
+  )
+
+knitr::kable(
+  interaction_groups,
+  col.names = c(
+    "Alcohol Involvement",
+    "Lighting Condition",
+    "Total Crashes",
+    "Fatal Crashes",
+    "Serious-Injury Crashes",
+    "Fatal Percentage"
+  ),
+  caption = "Crash severity by alcohol involvement and lighting conditions."
+)
+```
+
+## 5.3 Automated Validation Checks
+
+```{r}
+#| label: m1-automated-validation
+
+validation_checks <- tibble(
+  check = c(
+    "No missing crash IDs",
+    "No duplicate crash IDs",
+    "Valid binary outcome",
+    "Valid binary predictors",
+    "No missing primary model variables",
+    "Valid vehicle counts",
+    "Valid study years",
+    "Correct centered year",
+    "All interaction groups contain both outcomes"
+  ),
+
+  passed = c(
+    !anyNA(analysis_data$crash_id),
+
+    anyDuplicated(
+      analysis_data$crash_id
+    ) == 0,
+
+    all(analysis_data$fatal %in% c(0, 1)) &&
+      n_distinct(analysis_data$fatal) == 2,
+
+    all(
+      vapply(
+        analysis_data[
+          c(
+            "alcohol",
+            "speeding",
+            "nighttime",
+            "motorcycle"
+          )
+        ],
+        function(x) all(x %in% c(0, 1)),
+        logical(1)
+      )
+    ),
+
+    !anyNA(
+      analysis_data[
+        primary_variables
+      ]
+    ),
+
+    all(
+      analysis_data$num_vehicles >= 1 &
+        analysis_data$num_vehicles ==
+          floor(analysis_data$num_vehicles)
+    ),
+
+    all(analysis_data$year %in% 2016:2025),
+
+    all(
+      analysis_data$year_centered ==
+        analysis_data$year - 2016
+    ),
+
+    all(
+      table(
+        factor(
+          analysis_data$fatal,
+          levels = 0:1
+        ),
+        factor(
+          analysis_data$alcohol,
+          levels = 0:1
+        ),
+        factor(
+          analysis_data$nighttime,
+          levels = 0:1
+        )
+      ) > 0
+    )
+  )
+)
+
+knitr::kable(validation_checks)
+
+stopifnot(all(validation_checks$passed))
+
+cat("All analytical data validation checks passed.")
+```
+
+# 6. Data Cleaning Documentation
+
+## 6.1 Sample Selection Summary
+
+```{r}
+#| label: m1-sample-flow
+
+n_original <- nrow(crashes_raw)
+
+n_twilight <- sum(
+  crashes_clean$light_original %in%
+    c("Dawn", "Dusk")
+)
+
+n_unknown_other <- sum(
+  crashes_clean$light_original %in%
+    c("Unknown", "Other")
+)
+
+n_after_lighting <- sum(
+  !is.na(crashes_clean$nighttime)
+)
+
+n_other_excluded <- n_after_lighting -
+  nrow(analysis_data)
+
+sample_flow <- tibble(
+  stage = c(
+    "Original crash records",
+    "Excluded dawn and dusk crashes",
+    "Excluded unknown or other lighting",
+    "Other excluded lighting records",
+    "Other primary-variable exclusions",
+    "Final analytical sample"
+  ),
+
+  observations = c(
+    n_original,
+    n_twilight,
+    n_unknown_other,
+    n_original - n_twilight -
+      n_unknown_other - n_after_lighting,
+    n_other_excluded,
+    nrow(analysis_data)
+  )
+) |>
+  mutate(
+    percentage_of_original = round(
+      100 * observations / n_original,
+      2
+    )
+  )
+
+knitr::kable(
+  sample_flow,
+  col.names = c(
+    "Sample Selection Stage",
+    "Observations",
+    "Percentage of Original Sample"
+  ),
+  caption = "Sample selection and data exclusions."
+)
+
+# Verify exclusion accounting
+stopifnot(
+  sum(sample_flow$observations[2:6]) ==
+    n_original
+)
+```
+
+## 6.2 Data Dictionary
+
+```{r}
+#| label: m1-data-dictionary
+
+data_dictionary <- tribble(
+  ~variable, ~original_variable, ~description,
+  ~type, ~coding,
+
+  "crash_id", "Crash_ID",
+  "Unique crash identifier",
+  "Identifier", "Original identifier",
+
+  "fatal", "Crash_Seve",
+  "Fatal crash outcome",
+  "Binary", "0 = serious injury; 1 = fatal",
+
+  "alcohol", "Alcohol_Re",
+  "Alcohol involvement",
+  "Binary", "0 = no; 1 = yes",
+
+  "speeding", "Speed_Rela",
+  "Speed-related crash",
+  "Binary", "0 = no; 1 = yes",
+
+  "motorcycle", "Motorcycle",
+  "Motorcycle involvement",
+  "Binary", "0 = no; 1 = yes",
+
+  "nighttime", "Light_Cond",
+  "Daytime versus nighttime conditions",
+  "Binary", "0 = daylight; 1 = dark",
+
+  "light_original", "Light_Cond",
+  "Original lighting condition",
+  "Categorical", "Original categories retained",
+
+  "num_vehicles", "Num_Vehicl",
+  "Number of vehicles involved",
+  "Numerical", "Original valid integer count",
+
+  "crash_date", "Date",
+  "Date of crash",
+  "Date", "YYYY-MM-DD",
+
+  "year", "Date",
+  "Calendar year of crash",
+  "Numerical", "2016-2025",
+
+  "year_centered", "Derived from Date",
+  "Years since 2016",
+  "Numerical", "Year minus 2016",
+
+  "weather", "Weather",
+  "Weather condition",
+  "Categorical", "Original categories retained",
+
+  "road_condition", "Road_Condi",
+  "Road surface condition",
+  "Categorical", "Original categories retained",
+
+  "crash_type", "Crash_Type",
+  "Type of traffic crash",
+  "Categorical", "Original categories retained",
+
+  "county", "County_Nam",
+  "North Carolina county",
+  "Categorical", "Original county names",
+
+  "day_of_week", "Day_of_Wee",
+  "Day of the week",
+  "Categorical", "Monday-Sunday",
+
+  "weekend", "Day_of_Wee",
+  "Weekend indicator",
+  "Binary", "0 = weekday; 1 = weekend",
+
+  "unbelted", "Unbelted_D",
+  "Unbelted driver indicator",
+  "Binary", "0 = no; 1 = yes",
+
+  "heavy_truck", "Heavy_Truc",
+  "Heavy truck involvement",
+  "Binary", "0 = no; 1 = yes",
+
+  "num_non_motorists", "Num_Non_Mo",
+  "Number of non-motorists involved",
+  "Numerical", "Original count",
+
+  "longitude", "Longitude",
+  "Crash longitude",
+  "Numerical", "Decimal degrees",
+
+  "latitude", "Latitude",
+  "Crash latitude",
+  "Numerical", "Decimal degrees"
+)
+
+knitr::kable(
+  data_dictionary,
+  caption = "Analytical data dictionary."
+)
+```
+
+# 7. Export Analytical Data
+
+```{r}
+#| label: m1-export-data
+
+# Identify project root from original data path
+project_root <- normalizePath(
+  dirname(dirname(data_path)),
+  mustWork = TRUE
+)
+
+processed_dir <- file.path(
+  project_root,
+  "data",
+  "processed"
+)
+
+dir.create(
+  processed_dir,
+  recursive = TRUE,
+  showWarnings = FALSE
+)
+
+# Export cleaned data with all lighting categories
+saveRDS(
+  crashes_clean,
+  file.path(
+    processed_dir,
+    "crashes_clean.rds"
+  )
+)
+
+# Export the primary analytical dataset
+saveRDS(
+  analysis_data,
+  file.path(
+    processed_dir,
+    "analysis_data.rds"
+  )
+)
+
+# CSV version for convenient inspection
+write_csv(
+  analysis_data,
+  file.path(
+    processed_dir,
+    "analysis_data.csv"
+  )
+)
+
+# Export supporting documentation
+write_csv(
+  data_dictionary,
+  file.path(
+    processed_dir,
+    "data_dictionary.csv"
+  )
+)
+
+write_csv(
+  sample_flow,
+  file.path(
+    processed_dir,
+    "sample_flow.csv"
+  )
+)
+
+write_csv(
+  validation_checks,
+  file.path(
+    processed_dir,
+    "validation_checks.csv"
+  )
+)
+
+# Verify exported files
+list.files(processed_dir)
+
+# Confirm RDS data can be reproduced
+stopifnot(
+  identical(
+    analysis_data,
+    readRDS(
+      file.path(
+        processed_dir,
+        "analysis_data.rds"
+      )
+    )
+  )
+)
+
+cat("Analytical data exported successfully.")
+```

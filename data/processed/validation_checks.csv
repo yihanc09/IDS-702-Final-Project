@@ -1,0 +1,10 @@
+check,passed
+No missing crash IDs,TRUE
+No duplicate crash IDs,TRUE
+Valid binary outcome,TRUE
+Valid binary predictors,TRUE
+No missing primary model variables,TRUE
+Valid vehicle counts,TRUE
+Valid study years,TRUE
+Correct centered year,TRUE
+All interaction groups contain both outcomes,TRUE

@@ -1,0 +1,7 @@
+stage,observations,percentage_of_original
+Original crash records,53917,100
+Excluded dawn and dusk crashes,2106,3.91
+Excluded unknown or other lighting,70,0.13
+Other excluded lighting records,0,0
+Other primary-variable exclusions,0,0
+Final analytical sample,51741,95.96
