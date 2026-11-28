@@ -1,0 +1,23 @@
+variable,original_variable,description,type,coding
+crash_id,Crash_ID,Unique crash identifier,Identifier,Original identifier
+fatal,Crash_Seve,Fatal crash outcome,Binary,0 = serious injury; 1 = fatal
+alcohol,Alcohol_Re,Alcohol involvement,Binary,0 = no; 1 = yes
+speeding,Speed_Rela,Speed-related crash,Binary,0 = no; 1 = yes
+motorcycle,Motorcycle,Motorcycle involvement,Binary,0 = no; 1 = yes
+nighttime,Light_Cond,Daytime versus nighttime conditions,Binary,0 = daylight; 1 = dark
+light_original,Light_Cond,Original lighting condition,Categorical,Original categories retained
+num_vehicles,Num_Vehicl,Number of vehicles involved,Numerical,Original valid integer count
+crash_date,Date,Date of crash,Date,YYYY-MM-DD
+year,Date,Calendar year of crash,Numerical,2016-2025
+year_centered,Derived from Date,Years since 2016,Numerical,Year minus 2016
+weather,Weather,Weather condition,Categorical,Original categories retained
+road_condition,Road_Condi,Road surface condition,Categorical,Original categories retained
+crash_type,Crash_Type,Type of traffic crash,Categorical,Original categories retained
+county,County_Nam,North Carolina county,Categorical,Original county names
+day_of_week,Day_of_Wee,Day of the week,Categorical,Monday-Sunday
+weekend,Day_of_Wee,Weekend indicator,Binary,0 = weekday; 1 = weekend
+unbelted,Unbelted_D,Unbelted driver indicator,Binary,0 = no; 1 = yes
+heavy_truck,Heavy_Truc,Heavy truck involvement,Binary,0 = no; 1 = yes
+num_non_motorists,Num_Non_Mo,Number of non-motorists involved,Numerical,Original count
+longitude,Longitude,Crash longitude,Numerical,Decimal degrees
+latitude,Latitude,Crash latitude,Numerical,Decimal degrees
