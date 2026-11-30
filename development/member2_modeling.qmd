@@ -1,0 +1,547 @@
+
+---
+title: "Statistical Modeling and Inference"
+subtitle: "IDS 702 Final Project - Member 2"
+format:
+  html:
+    toc: true
+    code-fold: true
+engine: knitr
+execute:
+  echo: true
+  warning: true
+  message: false
+  error: false
+---
+
+# Research Questions
+
+1. Which crash characteristics are associated with higher odds of a fatal outcome among severe crashes?
+2. Does the association between alcohol involvement and fatal outcomes differ between daytime and nighttime?
+
+Multiple logistic regression is used because crash severity is binary. All associations are conditional on inclusion in the fatal and serious-injury crash dataset.
+
+# 1. Setup and Data Preparation
+
+```{r}
+#| label: m2-setup
+
+library(tidyverse)
+library(broom)
+library(knitr)
+library(here)
+
+here::i_am("development/member2_modeling.qmd")
+
+output_dir <- here("outputs", "member2")
+dir.create(output_dir, recursive = TRUE, showWarnings = FALSE)
+
+analysis_data <- readRDS(
+  here("data", "processed", "analysis_data.rds")
+)
+```
+
+Member 1 prepared and validated the analytical dataset. All initial models use the same 51,741 observations.
+
+```{r}
+#| label: m2-validation
+
+binary_vars <- c(
+  "fatal", "alcohol", "speeding",
+  "nighttime", "motorcycle"
+)
+
+model_vars <- c(
+  binary_vars, "num_vehicles", "year_centered"
+)
+
+stopifnot(
+  nrow(analysis_data) == 51741,
+  all(model_vars %in% names(analysis_data)),
+  all(complete.cases(analysis_data[model_vars]))
+)
+
+for (var in binary_vars) {
+  values <- as.character(analysis_data[[var]])
+  stopifnot(all(values %in% c("0", "1")))
+  analysis_data[[var]] <- as.integer(values)
+}
+
+stopifnot(
+  is.numeric(analysis_data$num_vehicles),
+  is.numeric(analysis_data$year_centered),
+  length(unique(analysis_data$fatal)) == 2
+)
+
+dim(analysis_data)
+```
+
+# 2. Logistic Regression Models
+
+Model 1 estimates the unadjusted alcohol association.
+
+Model 2 adjusts for other crash characteristics.
+
+Model 3 adds an Alcohol x Nighttime interaction.
+
+Calendar year is centered at 2016. Year and vehicle count are initially modeled as numerical predictors.
+
+```{r}
+#| label: m2-models
+
+model1 <- glm(
+  fatal ~ alcohol,
+  data = analysis_data,
+  family = binomial,
+  na.action = na.fail
+)
+
+model2 <- glm(
+  fatal ~ alcohol + speeding + nighttime +
+    motorcycle + num_vehicles + year_centered,
+  data = analysis_data,
+  family = binomial,
+  na.action = na.fail
+)
+
+model3 <- glm(
+  fatal ~ alcohol * nighttime + speeding +
+    motorcycle + num_vehicles + year_centered,
+  data = analysis_data,
+  family = binomial,
+  na.action = na.fail
+)
+
+models <- list(
+  "Model 1" = model1,
+  "Model 2" = model2,
+  "Model 3" = model3
+)
+
+stopifnot(
+  all(sapply(models, nobs) == nrow(analysis_data)),
+  all(sapply(models, function(m) m$converged)),
+  all(sapply(models, function(m) all(is.finite(coef(m))))),
+  identical(rownames(model.frame(model1)),
+            rownames(model.frame(model2))),
+  identical(rownames(model.frame(model2)),
+            rownames(model.frame(model3)))
+)
+
+summary(model1)
+summary(model2)
+summary(model3)
+
+saveRDS(
+  list(model1 = model1, model2 = model2, model3 = model3),
+  file.path(output_dir, "fitted_models.rds")
+)
+```
+
+# 3. Model Comparison and Hypothesis Testing
+
+The likelihood ratio test evaluates whether adding the Alcohol x Nighttime interaction significantly improves model fit.
+
+- Null hypothesis: The interaction coefficient equals zero.
+- Alternative hypothesis: The interaction coefficient does not equal zero.
+
+The significance level is 0.05.
+
+```{r}
+#| label: m2-lrt
+
+interaction_lrt <- anova(model2, model3, test = "Chisq")
+
+interaction_lrt
+
+table_lrt <- tibble(
+  comparison = "Model 2 vs Model 3",
+  likelihood_ratio = interaction_lrt$Deviance[2],
+  degrees_of_freedom = interaction_lrt$Df[2],
+  p_value = interaction_lrt$`Pr(>Chi)`[2]
+)
+
+lr_pvalue <- table_lrt$p_value
+
+write_csv(
+  table_lrt,
+  file.path(output_dir, "likelihood_ratio_test.csv")
+)
+```
+
+```{r}
+#| label: m2-model-comparison
+
+table_model_comparison <- imap_dfr(
+  models,
+  function(m, name) {
+    glance(m) |>
+      mutate(model = name)
+  }
+) |>
+  select(model, nobs, deviance, AIC, logLik)
+
+kable(table_model_comparison, digits = 3)
+
+write_csv(
+  table_model_comparison,
+  file.path(output_dir, "model_comparison.csv")
+)
+```
+
+```{r}
+#| label: m2-selection
+
+if (lr_pvalue < 0.05) {
+  preliminary_model <- model3
+  preliminary_model_name <- "Model 3"
+  cat("Reject H0. The interaction improves model fit.")
+} else {
+  preliminary_model <- model2
+  preliminary_model_name <- "Model 2"
+  cat("Fail to reject H0. Insufficient evidence that the interaction improves model fit.")
+}
+
+cat("\nPreliminary preferred model:", preliminary_model_name)
+
+saveRDS(
+  preliminary_model,
+  file.path(output_dir, "preliminary_preferred_model.rds")
+)
+```
+
+Final model selection remains subject to Member 3's diagnostic assessment.
+
+# 4. Regression Results
+
+Coefficients are exponentiated to obtain odds ratios. Confidence intervals are calculated using the Wald method, and standard errors on the exponentiated scale are calculated using the delta method.
+
+```{r}
+#| label: m2-regression-results
+
+term_labels <- c(
+  "(Intercept)" = "Intercept (baseline odds)",
+  "alcohol" = "Alcohol involvement",
+  "speeding" = "Speeding",
+  "nighttime" = "Nighttime conditions",
+  "motorcycle" = "Motorcycle involvement",
+  "num_vehicles" = "Vehicle count (per vehicle)",
+  "year_centered" = "Calendar year (per year)",
+  "alcohol:nighttime" = "Alcohol x Nighttime (ratio of ORs)"
+)
+
+table_regression <- imap_dfr(
+  models,
+  function(m, name) {
+    tidy(m) |> mutate(model = name)
+  }
+) |>
+  mutate(
+    odds_ratio = exp(estimate),
+    se_or = odds_ratio * std.error,
+    ci_lower = exp(estimate - 1.96 * std.error),
+    ci_upper = exp(estimate + 1.96 * std.error),
+    predictor = unname(term_labels[term]),
+    predictor = case_when(
+      model == "Model 3" & term == "alcohol" ~
+        "Alcohol involvement (daytime)",
+      model == "Model 3" & term == "nighttime" ~
+        "Nighttime (no alcohol)",
+      TRUE ~ predictor
+    )
+  ) |>
+  select(
+    model, term, predictor, estimate, std.error,
+    odds_ratio, se_or, ci_lower, ci_upper, p.value
+  )
+
+table_regression_readable <- table_regression |>
+  select(
+    model, predictor, odds_ratio, se_or,
+    ci_lower, ci_upper, p.value
+  )
+
+kable(table_regression_readable, digits = 4)
+
+write_csv(
+  table_regression,
+  file.path(output_dir, "regression_results.csv")
+)
+
+write_csv(
+  table_regression_readable,
+  file.path(output_dir, "regression_results_readable.csv")
+)
+```
+
+The exponentiated intercept represents baseline odds, while the exponentiated interaction coefficient represents a ratio of odds ratios.
+
+For Models 2 and 3, the intercept corresponds to zero vehicles, which is outside the observed sample and is not substantively interpreted.
+
+# 5. Alcohol x Nighttime Interaction
+
+The alcohol odds ratio during daytime is the exponential of the alcohol coefficient.
+
+The alcohol odds ratio during nighttime is the exponential of the sum of the alcohol and interaction coefficients.
+
+The ratio of these odds ratios is the exponential of the interaction coefficient.
+
+```{r}
+#| label: m2-interaction
+
+b <- coef(model3)
+V <- vcov(model3)
+
+# Linear contrasts for conditional odds ratios
+L <- matrix(
+  0, nrow = 3, ncol = length(b),
+  dimnames = list(
+    c("Daytime alcohol", "Nighttime alcohol", "Ratio of ORs"),
+    names(b)
+  )
+)
+
+L[1, "alcohol"] <- 1
+L[2, "alcohol"] <- 1
+L[2, "alcohol:nighttime"] <- 1
+L[3, "alcohol:nighttime"] <- 1
+
+estimates <- drop(L %*% b)
+standard_errors <- sqrt(diag(L %*% V %*% t(L)))
+
+table_interaction <- tibble(
+  contrast = rownames(L),
+  estimate = estimates,
+  standard_error = standard_errors,
+  odds_ratio = exp(estimates),
+  ci_lower = exp(estimates - 1.96 * standard_errors),
+  ci_upper = exp(estimates + 1.96 * standard_errors),
+  p_value = 2 * pnorm(
+    -abs(estimates / standard_errors)
+  )
+)
+
+kable(table_interaction, digits = 4)
+
+write_csv(
+  table_interaction,
+  file.path(output_dir, "interaction_results.csv")
+)
+```
+
+The covariance matrix accounts for uncertainty in the combined alcohol and interaction coefficients.
+
+# 6. Adjusted Odds Ratio Forest Plot
+
+The forest plot displays adjusted odds ratios from the preliminary preferred model. The intercept and interaction coefficient are excluded because they have different interpretations.
+
+```{r}
+#| label: m2-forest-plot
+#| fig-width: 8
+#| fig-height: 5
+
+forest_data <- table_regression |>
+  filter(
+    model == preliminary_model_name,
+    !term %in% c("(Intercept)", "alcohol:nighttime")
+  )
+
+fig_forest <- ggplot(
+  forest_data,
+  aes(x = reorder(predictor, odds_ratio), y = odds_ratio)
+) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  geom_errorbar(
+    aes(ymin = ci_lower, ymax = ci_upper),
+    width = 0.15,
+    color = "#315B7C"
+  ) +
+  geom_point(size = 3, color = "#315B7C") +
+  coord_flip() +
+  scale_y_log10() +
+  labs(
+    title = "Factors Associated with Fatal Outcomes",
+    subtitle = paste("Adjusted odds ratios:", preliminary_model_name),
+    x = NULL,
+    y = "Odds Ratio (log scale)",
+    caption = "95% Wald confidence intervals."
+  ) +
+  theme_minimal()
+
+fig_forest
+
+ggsave(file.path(output_dir, "forest_plot.pdf"),
+       fig_forest, width = 8, height = 5)
+
+ggsave(file.path(output_dir, "forest_plot.png"),
+       fig_forest, width = 8, height = 5, dpi = 300)
+```
+
+# 7. Adjusted Predicted Probabilities
+
+Marginal standardization estimates fatal-outcome probabilities for the four alcohol and lighting combinations by averaging predictions over the observed distribution of the other covariates.
+
+These predictions are calculated from Model 3 to address Research Question 2, regardless of whether the interaction is statistically significant.
+
+```{r}
+#| label: m2-adjusted-probabilities
+
+adjusted_probability <- function(a, n) {
+
+  newdata <- analysis_data
+  newdata$alcohol <- a
+  newdata$nighttime <- n
+
+  p <- predict(model3, newdata, type = "response")
+  avg_p <- mean(p)
+
+  X <- model.matrix(
+    delete.response(terms(model3)),
+    data = newdata
+  )
+
+  X <- X[, names(coef(model3)), drop = FALSE]
+
+  gradient <- colMeans(X * p * (1 - p))
+
+  se <- sqrt(
+    drop(t(gradient) %*% vcov(model3) %*% gradient)
+  )
+
+  logit_se <- se / (avg_p * (1 - avg_p))
+
+  tibble(
+    alcohol = a,
+    nighttime = n,
+    probability = avg_p,
+    standard_error = se,
+    ci_lower = plogis(qlogis(avg_p) - 1.96 * logit_se),
+    ci_upper = plogis(qlogis(avg_p) + 1.96 * logit_se)
+  )
+}
+
+table_predictions <- bind_rows(
+  adjusted_probability(0, 0),
+  adjusted_probability(1, 0),
+  adjusted_probability(0, 1),
+  adjusted_probability(1, 1)
+) |>
+  mutate(
+    alcohol_label = factor(
+      alcohol,
+      levels = c(0, 1),
+      labels = c("No Alcohol", "Alcohol Involved")
+    ),
+    lighting_label = factor(
+      nighttime,
+      levels = c(0, 1),
+      labels = c("Daytime", "Nighttime")
+    )
+  )
+
+kable(
+  table_predictions |>
+    select(alcohol_label, lighting_label,
+           probability, ci_lower, ci_upper),
+  digits = 4
+)
+
+write_csv(
+  table_predictions,
+  file.path(output_dir, "adjusted_probabilities.csv")
+)
+```
+
+```{r}
+#| label: m2-interaction-plot
+#| fig-width: 7
+#| fig-height: 5
+
+fig_interaction <- ggplot(
+  table_predictions,
+  aes(
+    x = alcohol_label,
+    y = probability,
+    color = lighting_label,
+    group = lighting_label
+  )
+) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  geom_errorbar(
+    aes(ymin = ci_lower, ymax = ci_upper),
+    width = 0.08
+  ) +
+  scale_color_manual(
+    values = c(
+      "Daytime" = "#D18B32",
+      "Nighttime" = "#315B7C"
+    )
+  ) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  expand_limits(y = 0) +
+  labs(
+    title = "Alcohol Involvement and Fatal Outcomes",
+    subtitle = "Adjusted probabilities from Model 3",
+    x = "Alcohol Involvement",
+    y = "Predicted Probability of Fatal Outcome",
+    color = "Lighting Condition",
+    caption = "Marginally standardized predictions with 95% confidence intervals."
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+
+fig_interaction
+
+ggsave(file.path(output_dir, "interaction_plot.pdf"),
+       fig_interaction, width = 7, height = 5)
+
+ggsave(file.path(output_dir, "interaction_plot.png"),
+       fig_interaction, width = 7, height = 5, dpi = 300)
+```
+
+# 8. Preliminary Conclusions
+
+The preferred model is provisionally selected using the likelihood ratio test, subject to diagnostic assessment.
+
+The interaction model is reported regardless of statistical significance because it addresses the second research question.
+
+Results must be interpreted as associations among fatal and serious-injury crashes, rather than causal effects or estimates of crash occurrence risk.
+
+Member 3 will assess:
+
+- Linearity in log-odds for vehicle count.
+- Linearity in log-odds for calendar year.
+- Potential geographic and temporal dependence.
+- Multicollinearity, separation, and influential observations.
+- Sensitivity to excluding 2016.
+
+Final statistical results will be updated if the model specification changes.
+
+# 9. Export and Reproducibility
+
+```{r}
+#| label: m2-export
+
+write_csv(
+  table_regression |>
+    filter(model == preliminary_model_name),
+  file.path(output_dir, "preliminary_preferred_model.csv")
+)
+
+write_csv(
+  tibble(
+    model = names(models),
+    observations = sapply(models, nobs),
+    converged = sapply(models, function(m) m$converged)
+  ),
+  file.path(output_dir, "model_validation.csv")
+)
+
+capture.output(
+  sessionInfo(),
+  file = file.path(output_dir, "session_info.txt")
+)
+
+list.files(output_dir)
+```
