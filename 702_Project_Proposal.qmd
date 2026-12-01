@@ -318,6 +318,8 @@ Overall, the exploratory analysis suggests that alcohol involvement and nighttim
 
 ### Dataset Option 2
 
+This section documents the alternative considered in the original proposal. The final project uses the North Carolina crash data. The example below reads the archived proposal input from its original commit.
+
 ------------------------------------------------------------------------
 
 Project Title: Behind the Screen: Exploring Factors Associated with Unauthorized Online Account Access Among U.S. Adults (2025)
@@ -474,7 +476,7 @@ Our logistic regression model relies on the following assumptions:
 library(readr)
 library(tidyverse)
 
-url_pew <- "https://raw.githubusercontent.com/yihanc09/IDS-702-Final-Project/refs/heads/main/data/ATP%20W168.csv"
+url_pew <- "https://raw.githubusercontent.com/yihanc09/IDS-702-Final-Project/a8ea35a9d3e0a80a169b14ff638bc11b3a7fa4b5/data/ATP%20W168.csv"
 
 pew <- read_csv(url_pew, show_col_types = FALSE)
 
