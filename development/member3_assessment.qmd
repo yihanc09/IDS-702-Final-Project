@@ -68,9 +68,29 @@ analysis_data <- add_terms(analysis_data)
 comparison <- function(reduced, full, label) {
   stopifnot(nobs(reduced) == nobs(full),
             identical(rownames(model.frame(reduced)), rownames(model.frame(full))))
-  test <- anova(reduced, full, test = "Chisq")
+  test <- anova(reduced, full, test = "LRT")
   data.frame(Check = label, DF = test$Df[2], Statistic = test$Deviance[2],
              P = test[2, "Pr(>Chi)"])
+}
+
+# A valid interaction comparison changes exactly one term on the same data.
+interaction_comparison <- function(reduced, full, label) {
+  reduced_terms <- attr(terms(reduced), "term.labels")
+  full_terms <- attr(terms(full), "term.labels")
+  reduced_frame <- model.frame(reduced)
+  full_frame <- model.frame(full)
+  stopifnot(
+    all(reduced_terms %in% full_terms),
+    identical(setdiff(full_terms, reduced_terms), "alcohol:nighttime"),
+    all(vapply(names(reduced_frame), function(column) {
+      identical(reduced_frame[[column]], full_frame[[column]])
+    }, logical(1)))
+  )
+  result <- comparison(reduced, full, label)
+  stopifnot(result$DF == 1, isTRUE(all.equal(
+    result$Statistic, 2 * as.numeric(logLik(full) - logLik(reduced))
+  )))
+  result
 }
 
 first_year_model <- update(model3, . ~ . + first_year, data = analysis_data)
@@ -78,6 +98,15 @@ curved_year_model <- update(first_year_model, . ~ . + year_curve)
 vehicle_model <- update(curved_year_model, . ~ . + vehicles_above_two)
 factor_year_model <- update(
   curved_year_model, . ~ . - year_centered - first_year - year_curve + factor(year)
+)
+vehicle_group_model <- update(
+  curved_year_model, . ~ . - num_vehicles + factor(pmin(num_vehicles, 5))
+)
+stopifnot(identical(rownames(model.frame(curved_year_model)),
+                    rownames(model.frame(vehicle_group_model))))
+vehicle_aic <- data.frame(
+  Form = c("Linear count", "Hinge at two", "Groups of 1, 2, 3, 4 and 5+"),
+  AIC = c(AIC(curved_year_model), AIC(vehicle_model), AIC(vehicle_group_model))
 )
 refined_interaction <- curved_year_model
 final_model <- update(refined_interaction, . ~ . - alcohol:nighttime)
@@ -89,8 +118,8 @@ table_form <- rbind(
   comparison(curved_year_model, factor_year_model, "Allow a separate effect for every year")
 )
 table_interaction_test <- rbind(
-  comparison(model2, model3, "Original linear models"),
-  comparison(final_model, refined_interaction, "Refined models")
+  interaction_comparison(model2, model3, "Original linear models"),
+  interaction_comparison(final_model, refined_interaction, "Refined models")
 )
 ```
 
@@ -109,6 +138,7 @@ vehicle_support <- data.frame(
 )
 knitr::kable(vehicle_support, caption = "Outcome counts at each vehicle count.")
 knitr::kable(table_form, digits = 3)
+knitr::kable(vehicle_aic, digits = 1, caption = "Same-sample AIC by vehicle-count form.")
 knitr::kable(table_interaction_test, digits = 3)
 ```
 
