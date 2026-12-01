@@ -101,6 +101,13 @@ The outcome is binary and the three original models use the same records. The al
 ```{r}
 #| label: assessment-form-output
 
+vehicle_support <- data.frame(
+  `Vehicles involved` = rownames(vehicle_cells),
+  `Serious injury` = as.integer(vehicle_cells[, "0"]),
+  Fatal = as.integer(vehicle_cells[, "1"]),
+  check.names = FALSE
+)
+knitr::kable(vehicle_support, caption = "Outcome counts at each vehicle count.")
 knitr::kable(table_form, digits = 3)
 knitr::kable(table_interaction_test, digits = 3)
 ```
