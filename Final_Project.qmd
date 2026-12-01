@@ -736,16 +736,7 @@ fig_lighting_bars
 
 ## Why this matters for the corridor review
 
-NCDOT uses crash records to decide where to investigate road safety. National traffic safety programs also track drinking and driving, speeding, and roadway lighting [@ncdot_crash_data; @nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. In our records, about 36 in 100 severe crashes with speeding were fatal, compared with about 26 in 100 without recorded speeding.
-
-```{r}
-#| label: tbl-speeding
-#| tbl-cap: "Speeding in the records included in the study."
-
-knitr::kable(transmute(speeding_summary, Speeding = if_else(speeding == 1, "Recorded", "Not recorded"),
-                       `Severe crashes` = number(Severe), `Share fatal` = percent(Share)),
-             format = "pipe", row.names = FALSE, align = c("l", "r", "r"))
-```
+NCDOT uses crash records to decide where to investigate road safety. National traffic safety programs also track drinking and driving, speeding, and roadway lighting [@ncdot_crash_data; @nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. In our records, about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 1])` in 100 severe crashes with speeding were fatal, compared with about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 0])` in 100 without recorded speeding.
 
 {{< pagebreak >}}
 
@@ -760,6 +751,15 @@ The map shows what share of recorded severe crashes were fatal in each county. D
 #| fig-height: 2.50
 
 fig_county_map
+```
+
+```{r}
+#| label: tbl-speeding
+#| tbl-cap: "Speeding in the records included in the study."
+
+knitr::kable(transmute(speeding_summary, Speeding = if_else(speeding == 1, "Recorded", "Not recorded"),
+                       `Severe crashes` = number(Severe), `Share fatal` = percent(Share)),
+             format = "pipe", row.names = FALSE, align = c("l", "r", "r"))
 ```
 
 ## What we would do next
@@ -778,7 +778,7 @@ We used NCDOT records of fatal and serious-injury crashes from 2016 through 2025
 
 ## Data and analytical sample
 
-The source file contains `r number(n_original)` North Carolina crashes, each with a unique crash identifier. Fatal crashes were coded as 1 and serious-injury crashes as 0. We treated daylight as daytime and all three dark categories as nighttime, including dark roads with unknown roadway lighting. We excluded `r number(n_twilight)` dawn or dusk records and `r number(n_unknown_other)` records with unknown or other lighting. There were `r n_other_excluded` additional exclusions among the primary model variables. We retained `r percent(nrow(analysis_data) / n_original)` of the source records. Alcohol, speeding and motorcycle involvement were recorded as yes/no indicators. Vehicle counts were positive integers. Calendar year was derived from crash date and centered at 2016. For the memo map, we joined county names to R’s [maps package](https://CRAN.R-project.org/package=maps) boundaries and withheld shading for counties with fewer than 100 analytical records.
+The source contained `r number(n_original)` crashes with unique identifiers. The outcome was coded 1 for fatal and 0 for serious injury. We grouped all three dark lighting categories as nighttime, including dark roads with unknown roadway lighting. We excluded `r number(n_twilight)` dawn or dusk records and `r number(n_unknown_other)` with unknown or other lighting. No other primary model variables required exclusions. The analysis retained `r percent(nrow(analysis_data) / n_original)` of the records. County names were joined to R’s [maps package](https://CRAN.R-project.org/package=maps) boundaries. The memo map grays out counties with fewer than 100 records.
 
 ```{r}
 #| label: tbl-descriptive
@@ -789,12 +789,13 @@ knitr::kable(table_descriptive, format = "pipe", row.names = FALSE, align = c("l
 
 ## Model specification
 
-We fitted binomial logistic regressions because each crash had one of two outcomes. The initial alcohol-only model was followed by models adjusting for speeding, lighting, motorcycle involvement, vehicle count and year. We adjusted for recorded circumstances that can differ by alcohol involvement. The independent-outcome likelihood assumes no residual dependence, finite estimable coefficients, and an adequate form for each numerical predictor. All primary models used the same `r number(nrow(analysis_data))` crashes.
+We used binomial logistic regression for the two-outcome response. The initial alcohol-only model was followed by models adjusting for speeding, lighting, motorcycle involvement, vehicle count, and year on the same records. These crash characteristics may differ by alcohol involvement. The likelihood assumes independent outcomes given the predictors. Stable estimation requires adequate variation and a suitable functional form.
 
-The preferred additive model includes a linear vehicle-count term, a quadratic annual trend and a separate 2016 offset. With $t$ equal to year minus 2016, the annual terms are $t$, $(t-4.5)^2-4.5^2$ and an indicator for 2016. The refined interaction model adds the product of alcohol involvement and nighttime to the preferred model. The logit links the fatal probability to the sum of the model terms.
+The preferred additive model treats vehicle count as linear. With $t$ equal to year minus 2016, the annual terms are $t$, $(t-4.5)^2-4.5^2$ and a 2016 indicator. The refined interaction model adds the product of alcohol involvement and nighttime.
 
 ```{r}
 #| label: fig-forest
+#| fig-pos: H
 #| fig-cap: "Selected associations from the preferred additive model, with county-clustered 95% confidence intervals."
 #| fig-width: 6.4
 #| fig-height: 1.70

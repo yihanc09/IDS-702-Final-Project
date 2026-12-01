@@ -1,0 +1,5 @@
+Check,DF,Statistic,P
+Allow a separate 2016 offset,1,104.13737402028346,1.8876374142880375e-24
+Allow a curved annual trend,1,7.794294355735474,0.0052411475503873475
+Allow a slope change after two vehicles,1,0.21498469319340074,0.6428881933443229
+Allow a separate effect for every year,6,14.44089918982354,0.02508068637950737
