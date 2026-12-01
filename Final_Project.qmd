@@ -9,7 +9,7 @@ format:
   pdf:
     documentclass: article
     fontsize: 11pt
-    geometry: margin=0.88in
+    geometry: margin=0.80in
     colorlinks: true
     pdf-engine: xelatex
 execute:
@@ -144,6 +144,7 @@ primary_variables <- c(
   "fatal", "alcohol", "speeding", "nighttime", "motorcycle",
   "num_vehicles", "year_centered"
 )
+stopifnot(!anyNA(crashes_clean$crash_id), !anyDuplicated(crashes_clean$crash_id))
 analysis_data <- drop_na(crashes_clean, all_of(primary_variables))
 n_original <- nrow(crashes_raw)
 n_twilight <- sum(crashes_clean$light_original %in% c("Dawn", "Dusk"))
@@ -573,7 +574,7 @@ NCDOT uses crash records to identify patterns and prioritize locations for safet
 
 ## What we found
 
-Before adjustment, the fatal share was `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 1]))` in crashes with recorded alcohol involvement and `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 0]))` in crashes without it. The adjusted alcohol association was smaller and still positive. Speeding had the largest positive association among the four binary crash characteristics shown below.
+Before adjustment, the fatal share was `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 1]))` in crashes with recorded alcohol involvement and `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 0]))` in crashes without it. The adjusted alcohol association was smaller and still positive. An odds ratio above 1 indicates higher fatal odds in this sample.
 
 ```{r}
 #| label: tbl-memo-odds
@@ -586,10 +587,8 @@ knitr::kable(data.frame(
   `Odds ratio` = decimal(memo_terms$OR),
   `95% confidence interval` = ci(memo_terms$Lower, memo_terms$Upper),
   check.names = FALSE
-), format = "pipe")
+), format = "pipe", row.names = FALSE)
 ```
-
-An odds ratio above 1 indicates higher fatal odds among the severe crashes in this study. Motorcycle involvement was associated with lower fatal odds within this sample. A comparison of overall motorcycle safety would require less severe crashes and information on how much people travel by vehicle type.
 
 {{< pagebreak >}}
 
@@ -630,7 +629,7 @@ The source file contains `r number(n_original)` North Carolina crashes, each wit
 #| label: tbl-descriptive
 #| tbl-cap: "Characteristics of the common analytical sample by outcome."
 
-knitr::kable(table_descriptive, format = "pipe", align = c("l", "r", "r", "r"))
+knitr::kable(table_descriptive, format = "pipe", row.names = FALSE, align = c("l", "r", "r", "r"))
 ```
 
 ## Model specification
@@ -643,7 +642,7 @@ The preferred additive model includes a linear vehicle-count term, a quadratic a
 #| label: tbl-model-comparison
 #| tbl-cap: "Logistic regression models fitted to the same records."
 
-knitr::kable(model_summary, format = "pipe", align = c("l", "r", "r", "r", "r"))
+knitr::kable(model_summary, format = "pipe", row.names = FALSE, align = c("l", "r", "r", "r", "r"))
 ```
 
 {{< pagebreak >}}
@@ -661,10 +660,10 @@ terms_display <- bind_rows(
   mutate(format_terms(interaction_terms), Model = "Interaction", .before = 1)
 )
 terms_display$Model[duplicated(terms_display$Model)] <- ""
-knitr::kable(terms_display, format = "pipe", align = c("l", "l", rep("r", 4)))
+knitr::kable(terms_display, format = "pipe", row.names = FALSE, align = c("l", "l", rep("r", 4)))
 ```
 
-Estimates and intervals are on the exponentiated scale. Standard errors use the delta method on that scale and Wald tests use the log-odds scale, both with county-clustered covariance. The intercept represents baseline odds at zero vehicles, outside the observed range. The annual terms jointly describe year, so neither component represents a constant year-to-year odds ratio.
+Estimates and intervals are on the exponentiated scale. Standard errors use the delta method on that scale and Wald tests use the log-odds scale, both with county-clustered covariance. The intercept represents baseline odds at zero vehicles, outside the observed range. The annual terms jointly describe year. The vehicle-count estimate was imprecise under county-clustered inference.
 
 The instructor-requested likelihood ratio test gave $\chi^2(1)$ = `r decimal(table_interaction_test$Statistic[1], 3)` ($p$ = `r p_text(table_interaction_test$P[1])`) for the original models and `r decimal(table_interaction_test$Statistic[2], 3)` ($p$ = `r p_text(table_interaction_test$P[2])`) after revising the annual trend. The refined model's county-clustered Wald test gave $p$ = `r p_text(evening_ratio$P)` for the interaction. We used the additive model for the main estimates and the interaction model for the lighting question. The interaction coefficient estimates the ratio of the nighttime alcohol odds ratio to the daytime alcohol odds ratio.
 
@@ -680,7 +679,7 @@ One or two vehicles were involved in `r percent(mean(analysis_data$num_vehicles 
 
 knitr::kable(transmute(table_form, Check, `Degrees of freedom` = DF,
                        `Chi-square` = decimal(Statistic, 3), `p-value` = p_text(P)),
-             format = "pipe")
+             format = "pipe", row.names = FALSE)
 ```
 
 The initial and preferred models converged with finite estimates. All four alcohol-by-lighting groups contained both outcomes, with at least `r number(min(interaction_cells))` of either outcome per group. These checks showed no obvious separation. The largest design-column variance inflation factors were `r decimal(max(vif_initial))` in the initial interaction model and `r decimal(max(vif_final))` in the preferred model.
@@ -688,16 +687,16 @@ The initial and preferred models converged with finite estimates. All four alcoh
 ```{r}
 #| label: fig-diagnostic-plots
 #| fig-cap: "Residuals by fitted probability (left) and influence by leverage (right). Dashed lines give approximate 95% pointwise reference bounds under independent outcomes."
-#| fig-width: 3.55
-#| fig-height: 2.35
-#| fig-show: hold
-#| out-width: "49%"
+#| fig-width: 7.0
+#| fig-height: 2.15
 
-fig_residuals
-fig_influence + theme(legend.position = "none")
+grid::grid.newpage()
+print(fig_residuals, vp = grid::viewport(x = 0.25, width = 0.49))
+print(fig_influence + theme(legend.position = "none"),
+      vp = grid::viewport(x = 0.75, width = 0.49))
 ```
 
-The largest absolute Pearson and deviance residuals were `r decimal(max(abs(pearson)))` and `r decimal(max(abs(deviance_residual)))`. Maximum leverage was `r decimal(max(leverage), 4)` and maximum Cook's distance was `r decimal(max(cook), 4)`. Refitting without the most influential crash changed any log-odds coefficient by at most `r decimal(influence_change, 4)`. We retained all analytical records.
+In the residual plot, `r sum(abs(binned_residuals$Residual) > binned_residuals$Bound)` of the `r nrow(binned_residuals)` bins fell outside the reference bounds. The largest absolute Pearson and deviance residuals were `r decimal(max(abs(pearson)))` and `r decimal(max(abs(deviance_residual)))`. Maximum leverage was `r decimal(max(leverage), 4)` and maximum Cook's distance was `r decimal(max(cook), 4)`. Refitting without the most influential crash changed any log-odds coefficient by at most `r decimal(influence_change, 4)`. We retained all analytical records.
 
 {{< pagebreak >}}
 
@@ -712,7 +711,7 @@ We used five outcome-stratified folds with a fixed random seed. Each crash was s
 knitr::kable(data.frame(Actual = rownames(confusion),
                        `Predicted serious injury` = number(confusion[, 1]),
                        `Predicted fatal` = number(confusion[, 2]), check.names = FALSE),
-             format = "pipe", align = c("l", "r", "r"))
+             format = "pipe", row.names = FALSE, align = c("l", "r", "r"))
 ```
 
 ```{r}
@@ -722,14 +721,14 @@ knitr::kable(data.frame(Actual = rownames(confusion),
 print_values <- c(percent(table_performance$Value[1:6]),
                   decimal(table_performance$Value[7:8], 3))
 knitr::kable(data.frame(Metric = table_performance$Metric, Value = print_values),
-             format = "pipe", align = c("l", "r"))
+             format = "pipe", row.names = FALSE, align = c("l", "r"))
 ```
 
 ```{r}
 #| label: fig-calibration
 #| fig-cap: "Calibration across ten bins of held-out probabilities. The dashed line marks agreement between predicted and observed proportions."
-#| fig-width: 5.5
-#| fig-height: 2.35
+#| fig-width: 4.4
+#| fig-height: 2.5
 
 fig_calibration
 ```
@@ -746,13 +745,22 @@ Including dawn and dusk as daytime increased the sample to `r number(nobs(twilig
 
 ```{r}
 #| label: tbl-sensitivity
-#| tbl-cap: "Alcohol odds ratios and their ratio under alternative inference and lighting definitions."
+#| tbl-cap: "Alcohol odds ratios and their ratio, with 95% confidence intervals. The twilight analysis uses county-clustered SEs."
 
-sensitivity_display <- cbind(
-  Analysis = table_sensitivity$Analysis, format_terms(table_sensitivity)[-3]
+or_with_ci <- function(rows) {
+  paste0(decimal(table_sensitivity$OR[rows], 3), " (",
+         ci(table_sensitivity$Lower[rows], table_sensitivity$Upper[rows]), ")")
+}
+sensitivity_display <- data.frame(
+  Analysis = c("Model-based SEs", "County-clustered SEs", "Twilight as daytime"),
+  Daytime = or_with_ci(c(1, 4, 7)),
+  Nighttime = or_with_ci(c(2, 5, 8)),
+  `Ratio of ORs` = or_with_ci(c(3, 6, 9)),
+  `Interaction p` = p_text(table_sensitivity$P[c(3, 6, 9)]),
+  check.names = FALSE
 )
-sensitivity_display$Analysis[duplicated(sensitivity_display$Analysis)] <- ""
-knitr::kable(sensitivity_display, format = "pipe", align = c("l", "l", "r", "r", "r"))
+knitr::kable(sensitivity_display, format = "pipe", row.names = FALSE,
+             align = c("l", rep("r", 4)))
 ```
 
 ## Limitations and next steps
@@ -763,5 +771,13 @@ With a longer series and traffic exposure data, we would check how the associati
 
 ## References
 
+```{=latex}
+\begin{small}
+```
+
 ::: {#refs}
 :::
+
+```{=latex}
+\end{small}
+```
