@@ -686,7 +686,7 @@ The initial and preferred models converged with finite estimates. All four alcoh
 
 ```{r}
 #| label: fig-diagnostic-plots
-#| fig-cap: "Residuals by fitted probability (left) and influence by leverage (right). Dashed lines give approximate 95% pointwise reference bounds under independent outcomes."
+#| fig-cap: "Residuals by fitted probability (left) and influence by leverage (right). Dashed lines mark approximate 95% pointwise bounds under independence. Redder points have larger absolute Pearson residuals."
 #| fig-width: 7.0
 #| fig-height: 2.15
 
@@ -733,7 +733,7 @@ knitr::kable(data.frame(Metric = table_performance$Metric, Value = print_values)
 fig_calibration
 ```
 
-Accuracy was close to the majority-class baseline. The model identified only `r number(tp)` of `r number(fatal_n)` fatal crashes at this threshold, and the ROC AUC indicates modest discrimination. The 0.50 threshold serves as a reference and would miss nearly all fatal outcomes in a screening application.
+Accuracy was close to the majority-class baseline. The model identified only `r number(tp)` of `r number(fatal_n)` fatal crashes at this threshold, and the ROC AUC indicates modest discrimination. The calibration plot shows some departures from the diagonal in the middle of the predicted range. The 0.50 threshold would miss nearly all fatal outcomes in a screening application.
 
 {{< pagebreak >}}
 
