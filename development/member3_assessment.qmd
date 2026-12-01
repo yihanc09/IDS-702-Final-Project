@@ -59,7 +59,8 @@ stopifnot(all(interaction_cells > 0))
 add_terms <- function(data) {
   transform(data,
     vehicles_above_two = pmax(num_vehicles - 2, 0),
-    first_year = as.integer(year_centered == 0)
+    first_year = as.integer(year_centered == 0),
+    year_curve = (year_centered - 4.5)^2 - 4.5^2
   )
 }
 analysis_data <- add_terms(analysis_data)
@@ -72,22 +73,24 @@ comparison <- function(reduced, full, label) {
              P = test[2, "Pr(>Chi)"])
 }
 
-vehicle_model <- update(model3, . ~ . + vehicles_above_two, data = analysis_data)
 first_year_model <- update(model3, . ~ . + first_year, data = analysis_data)
-refined_interaction <- update(vehicle_model, . ~ . + first_year)
+curved_year_model <- update(first_year_model, . ~ . + year_curve)
+vehicle_model <- update(curved_year_model, . ~ . + vehicles_above_two)
 factor_year_model <- update(
-  refined_interaction, . ~ . - year_centered - first_year + factor(year)
+  curved_year_model, . ~ . - year_centered - first_year - year_curve + factor(year)
 )
-refined_additive <- update(refined_interaction, . ~ . - alcohol:nighttime)
+refined_interaction <- curved_year_model
+final_model <- update(refined_interaction, . ~ . - alcohol:nighttime)
 
 table_form <- rbind(
-  comparison(model3, vehicle_model, "Allow a slope change after two vehicles"),
   comparison(model3, first_year_model, "Allow a separate 2016 offset"),
-  comparison(refined_interaction, factor_year_model, "Allow a separate effect for every year")
+  comparison(first_year_model, curved_year_model, "Allow a curved annual trend"),
+  comparison(curved_year_model, vehicle_model, "Allow a slope change after two vehicles"),
+  comparison(curved_year_model, factor_year_model, "Allow a separate effect for every year")
 )
 table_interaction_test <- rbind(
   comparison(model2, model3, "Original linear models"),
-  comparison(refined_additive, refined_interaction, "Refined models")
+  comparison(final_model, refined_interaction, "Refined models")
 )
 ```
 
@@ -100,4 +103,84 @@ The outcome is binary and the three original models use the same records. The al
 
 knitr::kable(table_form, digits = 3)
 knitr::kable(table_interaction_test, digits = 3)
+```
+
+# Residuals, influence, and dependence
+
+```{r}
+#| label: assessment-diagnostics
+#| include: false
+
+stopifnot(final_model$converged, !final_model$boundary,
+          !anyNA(analysis_data$county), !anyNA(analysis_data$crash_date))
+
+p_fitted <- fitted(final_model)
+raw_residual <- analysis_data$fatal - p_fitted
+pearson <- residuals(final_model, type = "pearson")
+deviance_residual <- residuals(final_model, type = "deviance")
+leverage <- hatvalues(final_model)
+cook <- cooks.distance(final_model)
+
+# Form roughly equal-sized probability bins, keeping tied scores together.
+probability_bins <- unique(quantile(p_fitted, seq(0, 1, length.out = 16)))
+residual_bins <- split(seq_along(p_fitted), cut(p_fitted, probability_bins, include.lowest = TRUE))
+binned_residuals <- do.call(rbind, lapply(residual_bins, function(i) {
+  data.frame(Predicted = mean(p_fitted[i]), Residual = mean(raw_residual[i]),
+             Bound = 1.96 * sqrt(sum(p_fitted[i] * (1 - p_fitted[i]))) / length(i))
+}))
+fig_residuals <- ggplot(binned_residuals, aes(Predicted, Residual)) +
+  geom_hline(yintercept = 0, color = "grey50") +
+  geom_line(aes(y = Bound), linetype = 2, color = "grey50") +
+  geom_line(aes(y = -Bound), linetype = 2, color = "grey50") +
+  geom_point(color = "#22577a", size = 2) +
+  labs(x = "Mean fitted fatal probability", y = "Observed minus fitted") +
+  theme_minimal()
+
+top_cook <- which.max(cook)
+influence_refit <- update(final_model, data = analysis_data[-top_cook, ])
+influence_change <- max(abs(coef(influence_refit) - coef(final_model)))
+diagnostic_points <- data.frame(Leverage = leverage, Cook = cook, Pearson = pearson)
+fig_influence <- ggplot(diagnostic_points, aes(Leverage, Cook, color = abs(Pearson))) +
+  geom_point(alpha = 0.4, size = 1) +
+  scale_x_log10() +
+  scale_y_log10() +
+  scale_color_gradient(low = "#22577a", high = "#a43f28") +
+  labs(x = "Leverage", y = "Cook's distance", color = "|Pearson residual|") +
+  theme_minimal()
+
+# Check collinearity among the actual columns of the fitted design matrix.
+design_vif <- function(model) {
+  design <- model.matrix(model)[, -1, drop = FALSE]
+  setNames(diag(solve(cor(design))), colnames(design))
+}
+vif_initial <- design_vif(model3)
+vif_final <- design_vif(final_model)
+
+month <- format(analysis_data$crash_date, "%Y-%m")
+monthly_residuals <- tapply(raw_residual, month, mean)
+month_lag <- cor(head(monthly_residuals, -1), tail(monthly_residuals, -1))
+county_count <- length(unique(analysis_data$county))
+county_vcov <- function(model, data) {
+  stopifnot(nobs(model) == nrow(data))
+  vcovCL(model, cluster = data$county, type = "HC1")
+}
+final_vcov <- county_vcov(final_model, analysis_data)
+interaction_vcov <- county_vcov(refined_interaction, analysis_data)
+```
+
+The dashed lines in the binned residual plot give approximate pointwise bounds under independent Bernoulli outcomes. They are a visual reference based on the fitted probabilities. The influence plot shows how large residuals and high leverage can combine to affect the fit.
+
+```{r}
+#| label: assessment-diagnostic-output
+
+fig_residuals
+fig_influence
+knitr::kable(data.frame(
+  Check = c("Counties", "Lag-one correlation of monthly mean residuals",
+            "Maximum final design VIF", "Maximum absolute Pearson residual",
+            "Maximum absolute deviance residual", "Maximum leverage", "Maximum Cook's distance",
+            "Largest log-odds coefficient change after dropping the most influential row"),
+  Value = c(county_count, month_lag, max(vif_final), max(abs(pearson)),
+            max(abs(deviance_residual)), max(leverage), max(cook), influence_change)
+), digits = 4)
 ```
