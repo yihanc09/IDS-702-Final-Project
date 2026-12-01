@@ -242,3 +242,75 @@ The county sandwich covariance allows dependence among crashes recorded in the s
 knitr::kable(table_sensitivity[c("Analysis", "Contrast", "OR", "Lower", "Upper", "P")],
              digits = 3)
 ```
+
+# Internal predictive validation
+
+```{r}
+#| label: assessment-performance
+#| include: false
+
+set.seed(702)
+observed <- analysis_data$fatal
+fold <- integer(length(observed))
+for (outcome in 0:1) {
+  rows <- which(observed == outcome)
+  fold[rows] <- sample(rep_len(1:5, length(rows)))
+}
+predicted <- rep(NA_real_, length(observed))
+baseline <- rep(NA_integer_, length(observed))
+for (k in 1:5) {
+  test_rows <- fold == k
+  training <- analysis_data[!test_rows, ]
+  fit <- update(final_model, data = training)
+  stopifnot(fit$converged)
+  predicted[test_rows] <- predict(fit, newdata = analysis_data[test_rows, ], type = "response")
+  baseline[test_rows] <- as.integer(mean(training$fatal) > 0.5)
+}
+stopifnot(all(is.finite(predicted)))
+
+confusion <- table(
+  Actual = factor(observed, levels = 0:1, labels = c("Serious injury", "Fatal")),
+  Predicted = factor(predicted >= 0.5, levels = c(FALSE, TRUE),
+                     labels = c("Serious injury", "Fatal"))
+)
+tn <- confusion[1, 1]
+fp <- confusion[1, 2]
+fn <- confusion[2, 1]
+tp <- confusion[2, 2]
+fatal_n <- sum(observed == 1)
+injury_n <- sum(observed == 0)
+auc <- (sum(rank(predicted)[observed == 1]) - fatal_n * (fatal_n + 1) / 2) /
+  (fatal_n * injury_n)
+table_performance <- data.frame(
+  Metric = c("Accuracy", "Training-majority accuracy", "Sensitivity", "Specificity",
+             "Precision", "F1", "ROC AUC", "Brier score"),
+  Value = c((tn + tp) / length(observed), mean(baseline == observed),
+            tp / (tp + fn), tn / (tn + fp),
+            if (tp + fp > 0) tp / (tp + fp) else NA_real_,
+            2 * tp / (2 * tp + fp + fn), auc, mean((observed - predicted)^2))
+)
+
+cv_breaks <- unique(quantile(predicted, seq(0, 1, length.out = 11)))
+cv_bins <- cut(predicted, cv_breaks, include.lowest = TRUE)
+calibration <- aggregate(cbind(Predicted = predicted, Observed = observed),
+                         list(Bin = cv_bins), mean)
+fig_calibration <- ggplot(calibration, aes(Predicted, Observed)) +
+  geom_abline(intercept = 0, slope = 1, linetype = 2, color = "grey50") +
+  geom_line(color = "#22577a") +
+  geom_point(color = "#22577a", size = 2) +
+  coord_equal(xlim = range(calibration[-1]), ylim = range(calibration[-1])) +
+  scale_x_continuous(labels = scales::label_percent()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  labs(x = "Mean predicted fatal probability", y = "Observed fatal proportion") +
+  theme_minimal()
+```
+
+The preferred additive model was refit on four of five outcome-stratified folds and used to predict the held-out fold. Classification uses a 0.50 cutoff. The model form was chosen using the full sample before cross-validation. This check estimates performance within the dataset and may be optimistic for new years or regions.
+
+```{r}
+#| label: assessment-performance-output
+
+knitr::kable(as.matrix(confusion), caption = "Held-out classification counts at 0.50.")
+knitr::kable(table_performance, digits = 3)
+fig_calibration
+```
