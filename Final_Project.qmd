@@ -1,10 +1,6 @@
 ---
-title: "Severe Traffic Crashes in North Carolina"
-subtitle: "Factors associated with fatal outcomes, 2016–2025"
-author:
-  - "Yihan Chen"
-  - "Ciera Simon"
-  - "Yihan Wang"
+title: "Where, When, & Why We Crash: Exploring Factors Associated with Severe Traffic Crashes in North Carolina (2016–2025)"
+subtitle: "Yihan Chen, Ciera Simon, and Yihan Wang · IDS 702"
 format:
   pdf:
     documentclass: article
@@ -539,8 +535,7 @@ format_terms <- function(result) {
 }
 evening_ratio <- interaction_results[3, ]
 unadjusted <- coefficient_table(model1, vcov(model1))[2, ]
-get_term <- function(term, column = "OR") main_terms[main_terms$Contrast == term, column]
-odds_increase <- function(term) percent(get_term(term) - 1)
+get_term <- function(term) main_terms$OR[main_terms$Contrast == term]
 
 model_list <- list("1. Alcohol only" = model1, "2. Initial additive" = model2,
                    "3. Initial interaction" = model3, "4. Refined additive" = final_model,
@@ -574,77 +569,193 @@ predictions <- bind_rows(adjusted_probability(0, 0), adjusted_probability(1, 0),
     Alcohol = factor(Alcohol, 0:1, c("No alcohol recorded", "Alcohol involved")),
     Lighting = factor(Night, 0:1, c("Daytime", "Nighttime"))
   )
-fig_interaction <- ggplot(predictions,
-    aes(Alcohol, Probability, color = Lighting, group = Lighting, shape = Lighting)) +
-  geom_line(linewidth = 0.65) +
-  geom_errorbar(aes(ymin = Lower, ymax = Upper), width = 0.06) +
-  geom_point(size = 2.7) +
-  scale_color_manual(values = c("#985520", "#22577a")) +
-  scale_y_continuous(labels = scales::label_percent(), limits = c(0.20, 0.40),
-                     breaks = seq(0.20, 0.40, 0.05)) +
-  labs(x = NULL, y = "Estimated fatal proportion") +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+```
+
+```{r}
+#| label: report-figures
+#| include: false
+
+navy <- "#164064"
+teal <- "#007D76"
+ochre <- "#A74923"
+muted <- "#4D6575"
+report_theme <- theme_minimal(base_size = 11) +
+  theme(
+    text = element_text(color = "#172C3B"),
+    plot.title = element_text(face = "bold", color = navy, size = rel(1.16)),
+    plot.subtitle = element_text(color = muted, margin = margin(b = 9)),
+    panel.grid.minor = element_blank(),
+    panel.grid.major = element_line(color = "#DFE8ED", linewidth = 0.35),
+    axis.text = element_text(color = muted),
+    strip.text = element_text(face = "bold", color = navy, margin = margin(b = 4)),
+    legend.position = "bottom",
+    plot.margin = margin(4, 10, 4, 7)
+  )
+
+lighting_counts <- analysis_data |>
+  group_by(alcohol, nighttime) |>
+  summarise(Severe = n(), Fatal = sum(fatal), Share = mean(fatal), .groups = "drop") |>
+  mutate(
+    Alcohol = factor(alcohol, 0:1, c("Alcohol not recorded", "Alcohol recorded")),
+    Lighting = factor(nighttime, 0:1, c("Daylight", "Darkness"))
+  )
+lighting_share <- function(alcohol_recorded, dark) {
+  lighting_counts$Share[lighting_counts$alcohol == alcohol_recorded &
+                          lighting_counts$nighttime == dark]
+}
+
+fig_lighting_bars <- ggplot(lighting_counts, aes(Alcohol, Share, fill = Alcohol)) +
+  geom_col(width = 0.60, show.legend = FALSE) +
+  geom_text(aes(label = percent(Share)), vjust = -0.55, color = navy, fontface = "bold") +
+  facet_wrap(~Lighting) +
+  scale_fill_manual(values = c("#6583A1", teal)) +
+  scale_y_continuous(labels = scales::label_percent(), breaks = seq(0, 0.4, 0.1),
+                     expand = expansion(mult = c(0, 0.12))) +
+  labs(x = NULL, y = "Share of severe crashes that were fatal") +
+  report_theme +
+  theme(panel.grid.major.x = element_blank(), panel.spacing = grid::unit(1.1, "lines"))
+
+county_summary <- analysis_data |>
+  group_by(County = as.character(county)) |>
+  summarise(Severe = n(), Fatal = sum(fatal), Share = mean(fatal), .groups = "drop") |>
+  mutate(
+    Key = tolower(County),
+    Band = cut(Share, c(0, .20, .25, .30, .35, 1), right = FALSE, include.lowest = TRUE,
+               labels = c("Under 20%", "20–<25%", "25–<30%", "30–<35%", "35% or more")),
+    Band = factor(if_else(Severe < 100, "Fewer than 100 crashes", as.character(Band)),
+                  levels = c(levels(Band), "Fewer than 100 crashes"))
+  )
+county_shapes <- map_data("county", region = "north carolina")
+stopifnot(
+  setequal(county_shapes$subregion, county_summary$Key),
+  nrow(county_summary) == 100L,
+  sum(county_summary$Severe) == nrow(analysis_data),
+  sum(county_summary$Fatal) == sum(analysis_data$fatal),
+  !anyNA(county_summary$Band)
+)
+county_map <- left_join(county_shapes, county_summary,
+                        by = c("subregion" = "Key"), relationship = "many-to-one")
+places <- tibble(
+  City = c("Asheville", "Charlotte", "Greensboro", "Raleigh", "Wilmington"),
+  Long = c(-82.55, -80.84, -79.79, -78.64, -77.94),
+  Lat = c(35.60, 35.23, 36.07, 35.78, 34.23),
+  LabelLat = Lat + c(.15, .15, .15, .15, .16)
+)
+fig_county_map <- ggplot(county_map, aes(long, lat)) +
+  geom_polygon(aes(group = group, fill = Band), color = "white", linewidth = 0.18) +
+  geom_point(data = places, aes(Long, Lat), inherit.aes = FALSE, size = 1.3,
+             shape = 21, stroke = 0.35, fill = "#172C3B", color = "white") +
+  geom_label(data = places, aes(Long, LabelLat, label = City), inherit.aes = FALSE,
+             size = 2.45, linewidth = 0, fill = "#FFFFFFEB", color = "#172C3B",
+             label.padding = grid::unit(0.10, "lines")) +
+  coord_fixed(ratio = 1 / cos(35.5 * pi / 180), expand = FALSE) +
+  scale_fill_manual(values = c("#DFEFEB", "#ACD9CD", "#65B3A6", "#237F80", "#153C61", "#DDE1E6"),
+                    drop = FALSE, guide = guide_legend(nrow = 2, byrow = TRUE)) +
+  labs(fill = NULL) +
+  theme_void(base_size = 10) +
+  theme(legend.position = "bottom", legend.key.width = grid::unit(0.32, "cm"),
+        plot.margin = margin(2, 5, 2, 5))
+
+annual_summary <- analysis_data |>
+  mutate(Fitted = fitted(final_model)) |>
+  group_by(Year = year) |>
+  summarise(Severe = n(), Fatal = sum(fatal), Observed = mean(fatal),
+            Fitted = mean(Fitted), .groups = "drop")
+fig_year <- ggplot(annual_summary, aes(Year)) +
+  geom_line(aes(y = Observed, color = "Observed"), linewidth = 0.65) +
+  geom_point(aes(y = Observed, color = "Observed"), size = 1.65) +
+  geom_line(aes(y = Fitted, color = "Model fit"), linewidth = 0.65, linetype = 2) +
+  scale_color_manual(values = c("Observed" = navy, "Model fit" = ochre)) +
+  scale_x_continuous(breaks = seq(2016, 2024, 2), minor_breaks = NULL) +
+  scale_y_continuous(labels = scales::label_percent(), breaks = seq(.2, .4, .05)) +
+  labs(x = NULL, y = "Share fatal", color = NULL) +
+  report_theme
+
+forest_data <- main_terms |>
+  filter(Contrast %in% c("Alcohol involvement", "Speeding", "Nighttime",
+                         "Motorcycle involvement", "Vehicles involved (per vehicle)")) |>
+  mutate(Contrast = factor(Contrast, levels = rev(c("Speeding", "Alcohol involvement",
+    "Nighttime", "Vehicles involved (per vehicle)", "Motorcycle involvement"))))
+fig_forest <- ggplot(forest_data, aes(OR, Contrast)) +
+  geom_vline(xintercept = 1, linetype = 2, color = muted) +
+  geom_segment(aes(x = Lower, xend = Upper, yend = Contrast), linewidth = 0.7, color = teal) +
+  geom_point(color = navy, size = 2.1) +
+  scale_x_log10(breaks = c(.7, .85, 1, 1.2, 1.45, 1.75)) +
+  labs(x = "Adjusted odds ratio (log scale)", y = NULL) +
+  report_theme + theme(panel.grid.major.y = element_blank())
+
+roc_points <- tibble(Score = predicted, Outcome = observed) |>
+  group_by(Score) |>
+  summarise(Fatal = sum(Outcome), Injury = n() - Fatal, .groups = "drop") |>
+  arrange(desc(Score)) |>
+  transmute(FPR = cumsum(Injury) / injury_n, TPR = cumsum(Fatal) / fatal_n)
+roc_points <- bind_rows(tibble(FPR = 0, TPR = 0), roc_points)
+auc_trapezoid <- sum(diff(roc_points$FPR) *
+                       (head(roc_points$TPR, -1) + tail(roc_points$TPR, -1)) / 2)
+stopifnot(isTRUE(all.equal(auc_trapezoid, auc)))
+fig_roc <- ggplot(roc_points, aes(FPR, TPR)) +
+  geom_abline(linetype = 2, color = muted) +
+  geom_path(color = teal, linewidth = 0.85) +
+  annotate("text", x = 0.65, y = 0.17, label = paste("AUC", decimal(auc, 3)),
+           size = 3.2, color = navy) +
+  coord_equal(xlim = 0:1, ylim = 0:1) +
+  labs(x = "False positive rate", y = "True positive rate") +
+  report_theme
+
+fig_calibration <- fig_calibration + report_theme
+fig_residuals <- fig_residuals + report_theme
+fig_influence <- fig_influence + report_theme
 ```
 
 # Data science memo
 
-**To:** NCDOT traffic safety program staff
+**For the NCDOT Traffic Safety Unit**
 
-## Executive summary
+**Decision:** What should we look for in the next review of severe-crash corridors?
 
-Of the `r number(nrow(analysis_data))` fatal and serious-injury crashes we analyzed in North Carolina from 2016 to 2025, `r percent(mean(analysis_data$fatal))` were fatal. After accounting for the other recorded crash characteristics in our model, fatal odds were `r odds_increase("Speeding")` higher for speeding-related crashes, `r odds_increase("Alcohol involvement")` higher for crashes involving alcohol, and `r odds_increase("Nighttime")` higher under nighttime conditions.
+## Start with speeding and alcohol in daylight and after dark
 
-Alcohol involvement was associated with higher fatal odds in both daylight and darkness. The data gave limited evidence that this association differed between the two lighting conditions. We recommend that NCDOT review alcohol involvement and speeding in both settings and link crash records to traffic-volume and roadway data before deciding where to target interventions.
+In the `r number(nrow(analysis_data))` severe crashes we studied, roughly `r round(100 * mean(analysis_data$fatal))` out of 100 were fatal. Speeding and recorded alcohol involvement stood out. Both were linked to a greater chance that a severe crash ended in death, even after we accounted for differences in the crash records such as lighting, vehicle count, and year.
 
-## Why we looked at these crashes
-
-NCDOT uses crash records to identify patterns and prioritize locations for safety improvements [@ncdot_crash_data]. The National Highway Traffic Safety Administration tracks both alcohol-impaired driving and speeding as major contributors to traffic deaths, and the Federal Highway Administration identifies roadway lighting as a safety countermeasure [@nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. We asked which recorded characteristics were associated with a fatal outcome among severe crashes and whether the alcohol association differed between daytime and nighttime.
-
-## What we found
-
-Before adjustment, the fatal share was `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 1]))` in crashes with recorded alcohol involvement and `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 0]))` in crashes without it. The adjusted alcohol association was smaller and still positive. An odds ratio above 1 indicates higher fatal odds in this sample.
-
-```{r}
-#| label: tbl-memo-odds
-#| tbl-cap: "Adjusted odds ratios for four recorded crash characteristics."
-
-memo_terms <- main_terms[match(c("Speeding", "Alcohol involvement", "Nighttime",
-                                 "Motorcycle involvement"), main_terms$Contrast), ]
-knitr::kable(data.frame(
-  Characteristic = memo_terms$Contrast,
-  `Odds ratio` = decimal(memo_terms$OR),
-  `95% confidence interval` = ci(memo_terms$Lower, memo_terms$Upper),
-  check.names = FALSE
-), format = "pipe", row.names = FALSE)
-```
-
-{{< pagebreak >}}
-
-## Alcohol involvement in daylight and darkness
-
-Nighttime crashes involving alcohol had the highest estimated fatal share of the four alcohol and lighting groups. After adjustment, the estimated fatal share for nighttime crashes was `r percent(predictions$Probability[4])` with alcohol involvement and `r percent(predictions$Probability[3])` without. In daylight, the corresponding estimates were `r percent(predictions$Probability[2])` and `r percent(predictions$Probability[1])`. The interaction comparison in the appendix assesses whether the alcohol odds ratio differed by lighting.
+After dark, `r percent(lighting_share(1, 1))` of severe crashes with alcohol recorded were fatal, compared with `r percent(lighting_share(0, 1))` when alcohol was not recorded. We saw the same pattern in daylight. Crashes after dark had a higher fatal share overall, but the evidence was too weak to conclude that the alcohol link itself was stronger after dark. We would look for repeated problems in both settings when reviewing corridors.
 
 ```{r}
 #| label: fig-alcohol-lighting
-#| fig-cap: "Estimated fatal shares among severe crashes. Bars show 95% confidence intervals."
-#| fig-width: 6.3
-#| fig-height: 2.75
+#| fig-cap: "Observed shares among severe crashes with daylight or darkness recorded, 2016–2025."
+#| fig-width: 6.8
+#| fig-height: 2.25
 
-fig_interaction
+fig_lighting_bars
 ```
 
-## How we estimated these associations
+## Why this matters for the corridor review
 
-We analyzed records from the NCDOT Fatal and Serious Injury Crashes dataset [@ncdot_crash_dataset]. We used logistic regression to compare the odds of a fatal outcome among severe crashes while accounting for recorded alcohol involvement, speeding, lighting, motorcycle involvement, vehicle count and calendar year. The day-and-night estimates above come from a model that allows the alcohol association to differ with lighting. We averaged the estimated probabilities over the same crash characteristics for all four groups.
+NCDOT uses crash records to identify patterns and decide where to investigate road safety. National traffic safety programs also track drinking and driving, speeding, and roadway lighting [@ncdot_crash_data; @nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. We asked which of those conditions stood out in North Carolina and whether the alcohol pattern changed after dark.
 
-## What NCDOT can do next
+{{< pagebreak >}}
 
-- Review corridors with recurring speeding or alcohol involvement during both daylight and darkness. Use traffic volume and less severe crashes to compare locations before choosing where to focus resources.
-- Check whether recorded lighting, alcohol involvement and injury severity are consistently classified across counties and years. The unusually high fatal share in 2016 is a starting point for that review.
-- Link crash records to road design, posted speed and traffic exposure. These data would help NCDOT distinguish locations with many crashes from locations where severe crashes are more likely to be fatal.
+## Use the map to decide where to look closer
 
-Our findings are associations within the recorded severe crashes. Exposure, road design, restraint use and emergency response could also affect severity. Decisions about whether an intervention reduces harm would require a separate evaluation.
+The map shows what share of recorded severe crashes were fatal in each county. Darker counties had a larger fatal share among those crashes. Counties in gray had fewer than 100 records in the study, so a few crashes could change their share substantially. A high share can flag records to review with local staff. Traffic volumes and the number of crashes on each corridor would give NCDOT the context needed to set priorities.
+
+```{r}
+#| label: fig-county-map
+#| fig-cap: "Share of recorded severe crashes that were fatal, by county, 2016–2025. City labels provide geographic reference."
+#| fig-width: 6.9
+#| fig-height: 2.50
+
+fig_county_map
+```
+
+## What we would do next
+
+1. **Review corridors where speeding or alcohol keeps appearing.** Look at daylight and darkness together first. Then check whether individual corridors have problems concentrated in one setting.
+2. **Bring in traffic counts and roadway details.** Use crash counts, traffic volumes, posted speeds, and lighting inventories to check whether a corridor warrants investigation. Where the share is based on few records, look at the underlying cases with county staff.
+3. **Check the unusually high fatal share in 2016.** Compare how crashes and injuries were recorded across years before interpreting the change as an improvement in safety.
+
+## How we made the comparison
+
+We used NCDOT records of fatal and serious-injury crashes from 2016 through 2025 [@ncdot_crash_dataset]. We compared the share that ended in death and used a statistical model to account for differences in recorded crash conditions. The records tell us about severity among crashes that were already serious. Estimating risk for all trips or the effect of a safety program would require other data.
 
 {{< pagebreak >}}
 
