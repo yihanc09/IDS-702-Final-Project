@@ -1,0 +1,783 @@
+---
+title: "Severe Traffic Crashes in North Carolina"
+subtitle: "Factors associated with fatal outcomes, 2016–2025"
+author:
+  - "Yihan Chen"
+  - "Ciera Simon"
+  - "Yihan Wang"
+format:
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    geometry: margin=0.80in
+    colorlinks: true
+    pdf-engine: xelatex
+execute:
+  echo: false
+  message: false
+  warning: false
+editor: visual
+bibliography: references/member1_references.bib
+---
+
+```{r}
+#| label: report-setup
+#| include: false
+
+library(readr)
+library(dplyr)
+library(tidyr)
+library(stringr)
+library(ggplot2)
+library(sandwich)
+
+crashes_raw <- read_csv("data/nc_crashes.csv", show_col_types = FALSE)
+```
+
+```{r}
+#| label: m1-data-cleaning
+#| include: false
+
+# Helper function for binary variables
+recode_binary <- function(x) {
+  case_when(
+    str_trim(x) == "Y" ~ 1L,
+    str_trim(x) == "N" ~ 0L,
+    TRUE ~ NA_integer_
+  )
+}
+
+crashes_clean <- crashes_raw |>
+  transmute(
+    # Crash identifier
+    crash_id = Crash_ID,
+
+    # Binary outcome
+    fatal = case_when(
+      Crash_Seve == "K" ~ 1L,
+      Crash_Seve == "A" ~ 0L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Binary predictors
+    alcohol = recode_binary(Alcohol_Re),
+    speeding = recode_binary(Speed_Rela),
+    motorcycle = recode_binary(Motorcycle),
+
+    # Preserve original lighting categories
+    light_original = str_trim(Light_Cond),
+
+    # Primary lighting classification
+    nighttime = case_when(
+      light_original == "Daylight" ~ 0L,
+      light_original %in% c(
+        "Dark - Lighted Roadway",
+        "Dark - Roadway Not Lighted",
+        "Dark - Unknown Lighting"
+      ) ~ 1L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Numerical predictor: vehicle count
+    num_vehicles = as.numeric(Num_Vehicl),
+
+    # Date and numerical year
+    crash_date = lubridate::mdy(
+      str_remove(str_trim(Date), "\\.$"),
+      quiet = TRUE
+    ),
+
+    year = lubridate::year(crash_date),
+    year_centered = year - 2016,
+
+    # Additional variables for sensitivity analysis
+    weather = factor(Weather),
+    road_condition = factor(Road_Condi),
+    crash_type = factor(Crash_Type),
+    county = factor(County_Nam),
+    day_of_week = factor(Day_of_Wee),
+
+    weekend = case_when(
+      Day_of_Wee %in% c(
+        "Saturday", "Sunday"
+      ) ~ 1L,
+      Day_of_Wee %in% c(
+        "Monday", "Tuesday", "Wednesday",
+        "Thursday", "Friday"
+      ) ~ 0L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Additional crash characteristics
+    unbelted = recode_binary(Unbelted_D),
+    heavy_truck = recode_binary(Heavy_Truc),
+    num_non_motorists = Num_Non_Mo,
+
+    # Geographic variables
+    longitude = Longitude,
+    latitude = Latitude
+  ) |>
+  mutate(
+    # Flag invalid vehicle counts
+    num_vehicles = if_else(
+      is.finite(num_vehicles) &
+        num_vehicles >= 1 &
+        num_vehicles == floor(num_vehicles),
+      num_vehicles,
+      NA_real_
+    ),
+
+    # Validate study period
+    year_centered = if_else(
+      year %in% 2016:2025,
+      as.numeric(year_centered),
+      NA_real_
+    )
+  )
+```
+
+```{r}
+#| label: report-sample
+#| include: false
+
+primary_variables <- c(
+  "fatal", "alcohol", "speeding", "nighttime", "motorcycle",
+  "num_vehicles", "year_centered"
+)
+stopifnot(!anyNA(crashes_clean$crash_id), !anyDuplicated(crashes_clean$crash_id))
+analysis_data <- drop_na(crashes_clean, all_of(primary_variables))
+n_original <- nrow(crashes_raw)
+n_twilight <- sum(crashes_clean$light_original %in% c("Dawn", "Dusk"))
+n_unknown_other <- sum(crashes_clean$light_original %in% c("Unknown", "Other"))
+n_other_excluded <- n_original - n_twilight - n_unknown_other - nrow(analysis_data)
+```
+
+```{r}
+#| label: m1-descriptive-statistics
+#| include: false
+
+# Format categorical variables as count (percentage)
+format_binary <- function(x) {
+  sprintf(
+    "%s (%.1f%%)",
+    scales::comma(sum(x == 1)),
+    100 * mean(x == 1)
+  )
+}
+
+# Format numerical variables as mean (SD)
+format_mean_sd <- function(x) {
+  sprintf(
+    "%.2f (%.2f)",
+    mean(x),
+    sd(x)
+  )
+}
+
+# Format numerical variables as median [Q1, Q3]
+format_median_iqr <- function(x) {
+  q <- quantile(x, c(0.25, 0.50, 0.75))
+
+  sprintf(
+    "%.0f [%.0f, %.0f]",
+    q[2], q[1], q[3]
+  )
+}
+
+# Generate descriptive statistics for any subset
+describe_crashes <- function(data) {
+  c(
+    scales::comma(nrow(data)),
+    format_binary(data$alcohol),
+    format_binary(data$speeding),
+    format_binary(data$nighttime),
+    format_binary(data$motorcycle),
+    format_mean_sd(data$num_vehicles),
+    format_median_iqr(data$num_vehicles),
+    format_median_iqr(data$year)
+  )
+}
+
+# Create descriptive statistics table
+table_descriptive <- tibble(
+  Characteristic = c(
+    "Number of crashes",
+    "Alcohol involvement, n (%)",
+    "Speed-related crashes, n (%)",
+    "Nighttime crashes, n (%)",
+    "Motorcycle involvement, n (%)",
+    "Number of vehicles, mean (SD)",
+    "Number of vehicles, median [Q1, Q3]",
+    "Year, median [Q1, Q3]"
+  ),
+
+  Overall = describe_crashes(
+    analysis_data
+  ),
+
+  `Serious Injury` = describe_crashes(
+    filter(analysis_data, fatal == 0)
+  ),
+
+  Fatal = describe_crashes(
+    filter(analysis_data, fatal == 1)
+  )
+)
+```
+
+```{r}
+#| label: report-original-models
+#| include: false
+
+model1 <- glm(fatal ~ alcohol, data = analysis_data, family = binomial())
+model2 <- glm(
+  fatal ~ alcohol + speeding + nighttime + motorcycle + num_vehicles + year_centered,
+  data = analysis_data, family = binomial()
+)
+model3 <- update(model2, . ~ . + alcohol:nighttime)
+```
+
+```{r}
+#| label: assessment-assumptions
+#| include: false
+
+stopifnot(
+  !anyDuplicated(analysis_data$crash_id),
+  setequal(analysis_data$fatal, 0:1),
+  all(vapply(list(model1, model2, model3), function(model) {
+    model$converged && !model$boundary &&
+      all(is.finite(coef(model))) &&
+      identical(rownames(model.frame(model)), rownames(model.frame(model3)))
+  }, logical(1)))
+)
+
+vehicle_cells <- with(analysis_data, table(num_vehicles, fatal))
+interaction_cells <- with(analysis_data, table(alcohol, nighttime, fatal))
+stopifnot(all(interaction_cells > 0))
+
+# A hinge at two vehicles lets the one-to-two contrast differ from the
+# per-vehicle slope above two, without fitting individual sparse counts.
+add_terms <- function(data) {
+  transform(data,
+    vehicles_above_two = pmax(num_vehicles - 2, 0),
+    first_year = as.integer(year_centered == 0),
+    year_curve = (year_centered - 4.5)^2 - 4.5^2
+  )
+}
+analysis_data <- add_terms(analysis_data)
+
+comparison <- function(reduced, full, label) {
+  stopifnot(nobs(reduced) == nobs(full),
+            identical(rownames(model.frame(reduced)), rownames(model.frame(full))))
+  test <- anova(reduced, full, test = "Chisq")
+  data.frame(Check = label, DF = test$Df[2], Statistic = test$Deviance[2],
+             P = test[2, "Pr(>Chi)"])
+}
+
+first_year_model <- update(model3, . ~ . + first_year, data = analysis_data)
+curved_year_model <- update(first_year_model, . ~ . + year_curve)
+vehicle_model <- update(curved_year_model, . ~ . + vehicles_above_two)
+factor_year_model <- update(
+  curved_year_model, . ~ . - year_centered - first_year - year_curve + factor(year)
+)
+refined_interaction <- curved_year_model
+final_model <- update(refined_interaction, . ~ . - alcohol:nighttime)
+
+table_form <- rbind(
+  comparison(model3, first_year_model, "Allow a separate 2016 offset"),
+  comparison(first_year_model, curved_year_model, "Allow a curved annual trend"),
+  comparison(curved_year_model, vehicle_model, "Allow a slope change after two vehicles"),
+  comparison(curved_year_model, factor_year_model, "Allow a separate effect for every year")
+)
+table_interaction_test <- rbind(
+  comparison(model2, model3, "Original linear models"),
+  comparison(final_model, refined_interaction, "Refined models")
+)
+```
+
+```{r}
+#| label: assessment-diagnostics
+#| include: false
+
+stopifnot(final_model$converged, !final_model$boundary,
+          !anyNA(analysis_data$county), !anyNA(analysis_data$crash_date))
+
+p_fitted <- fitted(final_model)
+raw_residual <- analysis_data$fatal - p_fitted
+pearson <- residuals(final_model, type = "pearson")
+deviance_residual <- residuals(final_model, type = "deviance")
+leverage <- hatvalues(final_model)
+cook <- cooks.distance(final_model)
+
+# Form roughly equal-sized probability bins, keeping tied scores together.
+probability_bins <- unique(quantile(p_fitted, seq(0, 1, length.out = 16)))
+residual_bins <- split(seq_along(p_fitted), cut(p_fitted, probability_bins, include.lowest = TRUE))
+binned_residuals <- do.call(rbind, lapply(residual_bins, function(i) {
+  data.frame(Predicted = mean(p_fitted[i]), Residual = mean(raw_residual[i]),
+             Bound = 1.96 * sqrt(sum(p_fitted[i] * (1 - p_fitted[i]))) / length(i))
+}))
+fig_residuals <- ggplot(binned_residuals, aes(Predicted, Residual)) +
+  geom_hline(yintercept = 0, color = "grey50") +
+  geom_line(aes(y = Bound), linetype = 2, color = "grey50") +
+  geom_line(aes(y = -Bound), linetype = 2, color = "grey50") +
+  geom_point(color = "#22577a", size = 2) +
+  labs(x = "Mean fitted fatal probability", y = "Observed minus fitted") +
+  theme_minimal()
+
+top_cook <- which.max(cook)
+influence_refit <- update(final_model, data = analysis_data[-top_cook, ])
+influence_change <- max(abs(coef(influence_refit) - coef(final_model)))
+diagnostic_points <- data.frame(Leverage = leverage, Cook = cook, Pearson = pearson)
+fig_influence <- ggplot(diagnostic_points, aes(Leverage, Cook, color = abs(Pearson))) +
+  geom_point(alpha = 0.4, size = 1) +
+  scale_x_log10() +
+  scale_y_log10() +
+  scale_color_gradient(low = "#22577a", high = "#a43f28") +
+  labs(x = "Leverage", y = "Cook's distance", color = "|Pearson residual|") +
+  theme_minimal()
+
+# Check collinearity among the actual columns of the fitted design matrix.
+design_vif <- function(model) {
+  design <- model.matrix(model)[, -1, drop = FALSE]
+  setNames(diag(solve(cor(design))), colnames(design))
+}
+vif_initial <- design_vif(model3)
+vif_final <- design_vif(final_model)
+
+month <- format(analysis_data$crash_date, "%Y-%m")
+monthly_residuals <- tapply(raw_residual, month, mean)
+month_lag <- cor(head(monthly_residuals, -1), tail(monthly_residuals, -1))
+county_count <- length(unique(analysis_data$county))
+county_vcov <- function(model, data) {
+  stopifnot(nobs(model) == nrow(data))
+  vcovCL(model, cluster = data$county, type = "HC1")
+}
+final_vcov <- county_vcov(final_model, analysis_data)
+interaction_vcov <- county_vcov(refined_interaction, analysis_data)
+```
+
+```{r}
+#| label: assessment-sensitivity
+#| include: false
+
+estimate_contrasts <- function(model, covariance, contrasts) {
+  estimate <- drop(contrasts %*% coef(model))
+  se <- sqrt(diag(contrasts %*% covariance %*% t(contrasts)))
+  data.frame(
+    Contrast = rownames(contrasts),
+    OR = exp(estimate),
+    SE = exp(estimate) * se,
+    Lower = exp(estimate - qnorm(0.975) * se),
+    Upper = exp(estimate + qnorm(0.975) * se),
+    P = 2 * pnorm(-abs(estimate / se)),
+    row.names = NULL
+  )
+}
+
+alcohol_contrasts <- function(model, covariance) {
+  contrasts <- matrix(0, 3, length(coef(model)), dimnames = list(
+    c("Daytime alcohol", "Nighttime alcohol", "Nighttime / daytime OR"),
+    names(coef(model))
+  ))
+  contrasts[1:2, "alcohol"] <- 1
+  contrasts[2:3, "alcohol:nighttime"] <- 1
+  estimate_contrasts(model, covariance, contrasts)
+}
+
+# Treat dawn and dusk as daytime to test one alternative definition.
+twilight_data <- crashes_clean
+is_twilight <- twilight_data$light_original %in% c("Dawn", "Dusk")
+twilight_data$nighttime[is_twilight] <- 0L
+required <- all.vars(formula(model3))
+twilight_data <- add_terms(twilight_data[complete.cases(twilight_data[required]), ])
+twilight_model <- update(refined_interaction, data = twilight_data)
+stopifnot(twilight_model$converged, nobs(twilight_model) > nobs(refined_interaction))
+
+table_sensitivity <- rbind(
+  transform(alcohol_contrasts(refined_interaction, vcov(refined_interaction)),
+            Analysis = "Primary sample, model-based SEs"),
+  transform(alcohol_contrasts(refined_interaction, interaction_vcov),
+            Analysis = "Primary sample, county-clustered SEs"),
+  transform(alcohol_contrasts(twilight_model, county_vcov(twilight_model, twilight_data)),
+            Analysis = "Dawn/dusk as daytime, county-clustered SEs")
+)
+```
+
+```{r}
+#| label: assessment-performance
+#| include: false
+
+set.seed(702)
+observed <- analysis_data$fatal
+fold <- integer(length(observed))
+for (outcome in 0:1) {
+  rows <- which(observed == outcome)
+  fold[rows] <- sample(rep_len(1:5, length(rows)))
+}
+predicted <- rep(NA_real_, length(observed))
+baseline <- rep(NA_integer_, length(observed))
+for (k in 1:5) {
+  test_rows <- fold == k
+  training <- analysis_data[!test_rows, ]
+  fit <- update(final_model, data = training)
+  stopifnot(fit$converged)
+  predicted[test_rows] <- predict(fit, newdata = analysis_data[test_rows, ], type = "response")
+  baseline[test_rows] <- as.integer(mean(training$fatal) > 0.5)
+}
+stopifnot(all(is.finite(predicted)))
+
+confusion <- table(
+  Actual = factor(observed, levels = 0:1, labels = c("Serious injury", "Fatal")),
+  Predicted = factor(predicted >= 0.5, levels = c(FALSE, TRUE),
+                     labels = c("Serious injury", "Fatal"))
+)
+tn <- confusion[1, 1]
+fp <- confusion[1, 2]
+fn <- confusion[2, 1]
+tp <- confusion[2, 2]
+fatal_n <- sum(observed == 1)
+injury_n <- sum(observed == 0)
+auc <- (sum(rank(predicted)[observed == 1]) - fatal_n * (fatal_n + 1) / 2) /
+  (fatal_n * injury_n)
+table_performance <- data.frame(
+  Metric = c("Accuracy", "Training-majority accuracy", "Sensitivity", "Specificity",
+             "Precision", "F1", "ROC AUC", "Brier score"),
+  Value = c((tn + tp) / length(observed), mean(baseline == observed),
+            tp / (tp + fn), tn / (tn + fp),
+            if (tp + fp > 0) tp / (tp + fp) else NA_real_,
+            2 * tp / (2 * tp + fp + fn), auc, mean((observed - predicted)^2))
+)
+
+cv_breaks <- unique(quantile(predicted, seq(0, 1, length.out = 11)))
+cv_bins <- cut(predicted, cv_breaks, include.lowest = TRUE)
+calibration <- aggregate(cbind(Predicted = predicted, Observed = observed),
+                         list(Bin = cv_bins), mean)
+fig_calibration <- ggplot(calibration, aes(Predicted, Observed)) +
+  geom_abline(intercept = 0, slope = 1, linetype = 2, color = "grey50") +
+  geom_line(color = "#22577a") +
+  geom_point(color = "#22577a", size = 2) +
+  coord_equal(xlim = range(calibration[-1]), ylim = range(calibration[-1])) +
+  scale_x_continuous(labels = scales::label_percent()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  labs(x = "Mean predicted fatal probability", y = "Observed fatal proportion") +
+  theme_minimal()
+```
+
+```{r}
+#| label: report-estimates
+#| include: false
+
+number <- function(x) format(x, big.mark = ",", trim = TRUE)
+percent <- function(x) sprintf("%.1f%%", 100 * x)
+decimal <- function(x, digits = 2) formatC(x, digits = digits, format = "f")
+p_text <- function(x) ifelse(x < 0.001, "<0.001", decimal(x, 3))
+ci <- function(lower, upper) paste(decimal(lower, 3), decimal(upper, 3), sep = "–")
+
+term_labels <- c(
+  "(Intercept)" = "Intercept (baseline odds)",
+  alcohol = "Alcohol involvement",
+  speeding = "Speeding",
+  nighttime = "Nighttime",
+  motorcycle = "Motorcycle involvement",
+  num_vehicles = "Vehicles involved (per vehicle)",
+  year_centered = "Year (linear component)",
+  first_year = "2016 offset",
+  year_curve = "Year (quadratic component)",
+  "alcohol:nighttime" = "Alcohol × nighttime"
+)
+
+coefficient_table <- function(model, covariance, interaction = FALSE) {
+  terms <- names(coef(model))
+  contrasts <- diag(length(terms))
+  colnames(contrasts) <- terms
+  rownames(contrasts) <- unname(term_labels[terms])
+  if (interaction) {
+    rownames(contrasts)[terms == "alcohol"] <- "Alcohol during daytime"
+    rownames(contrasts)[terms == "nighttime"] <- "Nighttime without alcohol"
+  }
+  estimate_contrasts(model, covariance, contrasts)
+}
+
+main_terms <- coefficient_table(final_model, final_vcov)
+interaction_terms <- coefficient_table(refined_interaction, interaction_vcov, TRUE)
+interaction_results <- alcohol_contrasts(refined_interaction, interaction_vcov)
+format_terms <- function(result) {
+  data.frame(
+    Term = result$Contrast, Estimate = decimal(result$OR, 3),
+    SE = decimal(result$SE, 3), `95% CI` = ci(result$Lower, result$Upper),
+    `p-value` = p_text(result$P), check.names = FALSE
+  )
+}
+evening_ratio <- interaction_results[3, ]
+unadjusted <- coefficient_table(model1, vcov(model1))[2, ]
+get_term <- function(term, column = "OR") main_terms[main_terms$Contrast == term, column]
+odds_increase <- function(term) percent(get_term(term) - 1)
+
+model_list <- list("1. Alcohol only" = model1, "2. Initial additive" = model2,
+                   "3. Initial interaction" = model3, "4. Refined additive" = final_model,
+                   "5. Refined interaction" = refined_interaction)
+model_summary <- data.frame(
+  Model = names(model_list),
+  Parameters = vapply(model_list, function(x) length(coef(x)), integer(1)),
+  `Residual deviance` = decimal(vapply(model_list, deviance, numeric(1)), 1),
+  AIC = decimal(vapply(model_list, AIC, numeric(1)), 1),
+  `Log likelihood` = decimal(vapply(model_list, function(x) as.numeric(logLik(x)), numeric(1)), 1),
+  check.names = FALSE
+)
+
+# Member 2's marginal standardization, using the refined interaction and
+# county-clustered covariance for the intervals.
+adjusted_probability <- function(a, n) {
+  new_data <- transform(analysis_data, alcohol = a, nighttime = n)
+  p <- predict(refined_interaction, new_data, type = "response")
+  avg <- mean(p)
+  design <- model.matrix(delete.response(terms(refined_interaction)), new_data)
+  gradient <- colMeans(design[, names(coef(refined_interaction)), drop = FALSE] * p * (1 - p))
+  se <- sqrt(drop(crossprod(gradient, interaction_vcov %*% gradient)))
+  logit_se <- se / (avg * (1 - avg))
+  tibble(Alcohol = a, Night = n, Probability = avg,
+         Lower = plogis(qlogis(avg) - qnorm(0.975) * logit_se),
+         Upper = plogis(qlogis(avg) + qnorm(0.975) * logit_se))
+}
+predictions <- bind_rows(adjusted_probability(0, 0), adjusted_probability(1, 0),
+                         adjusted_probability(0, 1), adjusted_probability(1, 1)) |>
+  mutate(
+    Alcohol = factor(Alcohol, 0:1, c("No alcohol recorded", "Alcohol involved")),
+    Lighting = factor(Night, 0:1, c("Daytime", "Nighttime"))
+  )
+fig_interaction <- ggplot(predictions,
+    aes(Alcohol, Probability, color = Lighting, group = Lighting, shape = Lighting)) +
+  geom_line(linewidth = 0.65) +
+  geom_errorbar(aes(ymin = Lower, ymax = Upper), width = 0.06) +
+  geom_point(size = 2.7) +
+  scale_color_manual(values = c("#985520", "#22577a")) +
+  scale_y_continuous(labels = scales::label_percent(), limits = c(0.20, 0.40),
+                     breaks = seq(0.20, 0.40, 0.05)) +
+  labs(x = NULL, y = "Estimated fatal proportion") +
+  theme_minimal(base_size = 11) +
+  theme(legend.position = "bottom", panel.grid.minor = element_blank())
+```
+
+# Data science memo
+
+**To:** NCDOT traffic safety program staff
+
+## Executive summary
+
+Of the `r number(nrow(analysis_data))` fatal and serious-injury crashes we analyzed in North Carolina from 2016 to 2025, `r percent(mean(analysis_data$fatal))` were fatal. After accounting for the other recorded crash characteristics in our model, fatal odds were `r odds_increase("Speeding")` higher for speeding-related crashes, `r odds_increase("Alcohol involvement")` higher for crashes involving alcohol, and `r odds_increase("Nighttime")` higher under nighttime conditions.
+
+Alcohol involvement was associated with higher fatal odds in both daylight and darkness. The data gave limited evidence that this association differed between the two lighting conditions. We recommend that NCDOT review alcohol involvement and speeding in both settings and link crash records to traffic-volume and roadway data before deciding where to target interventions.
+
+## Why we looked at these crashes
+
+NCDOT uses crash records to identify patterns and prioritize locations for safety improvements [@ncdot_crash_data]. The National Highway Traffic Safety Administration tracks both alcohol-impaired driving and speeding as major contributors to traffic deaths, and the Federal Highway Administration identifies roadway lighting as a safety countermeasure [@nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. We asked which recorded characteristics were associated with a fatal outcome among severe crashes and whether the alcohol association differed between daytime and nighttime.
+
+## What we found
+
+Before adjustment, the fatal share was `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 1]))` in crashes with recorded alcohol involvement and `r percent(mean(analysis_data$fatal[analysis_data$alcohol == 0]))` in crashes without it. The adjusted alcohol association was smaller and still positive. An odds ratio above 1 indicates higher fatal odds in this sample.
+
+```{r}
+#| label: tbl-memo-odds
+#| tbl-cap: "Adjusted odds ratios for four recorded crash characteristics."
+
+memo_terms <- main_terms[match(c("Speeding", "Alcohol involvement", "Nighttime",
+                                 "Motorcycle involvement"), main_terms$Contrast), ]
+knitr::kable(data.frame(
+  Characteristic = memo_terms$Contrast,
+  `Odds ratio` = decimal(memo_terms$OR),
+  `95% confidence interval` = ci(memo_terms$Lower, memo_terms$Upper),
+  check.names = FALSE
+), format = "pipe", row.names = FALSE)
+```
+
+{{< pagebreak >}}
+
+## Alcohol involvement in daylight and darkness
+
+Nighttime crashes involving alcohol had the highest estimated fatal share of the four alcohol and lighting groups. After adjustment, the estimated fatal share for nighttime crashes was `r percent(predictions$Probability[4])` with alcohol involvement and `r percent(predictions$Probability[3])` without. In daylight, the corresponding estimates were `r percent(predictions$Probability[2])` and `r percent(predictions$Probability[1])`. The interaction comparison in the appendix assesses whether the alcohol odds ratio differed by lighting.
+
+```{r}
+#| label: fig-alcohol-lighting
+#| fig-cap: "Estimated fatal shares among severe crashes. Bars show 95% confidence intervals."
+#| fig-width: 6.3
+#| fig-height: 2.75
+
+fig_interaction
+```
+
+## How we estimated these associations
+
+We analyzed records from the NCDOT Fatal and Serious Injury Crashes dataset [@ncdot_crash_dataset]. We used logistic regression to compare the odds of a fatal outcome among severe crashes while accounting for recorded alcohol involvement, speeding, lighting, motorcycle involvement, vehicle count and calendar year. The day-and-night estimates above come from a model that allows the alcohol association to differ with lighting. We averaged the estimated probabilities over the same crash characteristics for all four groups.
+
+## What NCDOT can do next
+
+- Review corridors with recurring speeding or alcohol involvement during both daylight and darkness. Use traffic volume and less severe crashes to compare locations before choosing where to focus resources.
+- Check whether recorded lighting, alcohol involvement and injury severity are consistently classified across counties and years. The unusually high fatal share in 2016 is a starting point for that review.
+- Link crash records to road design, posted speed and traffic exposure. These data would help NCDOT distinguish locations with many crashes from locations where severe crashes are more likely to be fatal.
+
+Our findings are associations within the recorded severe crashes. Exposure, road design, restraint use and emergency response could also affect severity. Decisions about whether an intervention reduces harm would require a separate evaluation.
+
+{{< pagebreak >}}
+
+# Technical appendix
+
+## Data and analytical sample
+
+The source file contains `r number(n_original)` North Carolina crashes, each with a unique crash identifier. Fatal crashes were coded as 1 and serious-injury crashes as 0. We treated daylight as daytime and all three dark categories as nighttime, including dark roads with unknown roadway lighting. We excluded `r number(n_twilight)` dawn or dusk records and `r number(n_unknown_other)` records with unknown or other lighting. There were `r n_other_excluded` additional exclusions among the primary model variables. We retained `r percent(nrow(analysis_data) / n_original)` of the source records. Alcohol, speeding and motorcycle involvement were recorded as yes/no indicators. Vehicle counts were positive integers and the year was derived from the crash date and centered at 2016.
+
+```{r}
+#| label: tbl-descriptive
+#| tbl-cap: "Characteristics of the common analytical sample by outcome."
+
+knitr::kable(table_descriptive, format = "pipe", row.names = FALSE, align = c("l", "r", "r", "r"))
+```
+
+## Model specification
+
+We fitted binomial logistic regressions because each crash had one of two outcomes. The initial alcohol-only model was followed by models adjusting for speeding, lighting, motorcycle involvement, vehicle count and year. These variables describe crash circumstances that can differ between alcohol-involved crashes and other crashes. We used the same `r number(nrow(analysis_data))` rows for all primary models.
+
+The preferred additive model includes a linear vehicle-count term, a quadratic annual trend and a separate 2016 offset. With $t$ equal to year minus 2016, the annual terms are $t$, $(t-4.5)^2-4.5^2$ and an indicator for 2016. The refined interaction model adds the product of alcohol involvement and nighttime to the preferred model. The logit links the fatal probability to the sum of the model terms.
+
+```{r}
+#| label: tbl-model-comparison
+#| tbl-cap: "Logistic regression models fitted to the same records."
+
+knitr::kable(model_summary, format = "pipe", row.names = FALSE, align = c("l", "r", "r", "r", "r"))
+```
+
+{{< pagebreak >}}
+
+## Adjusted estimates and interaction
+
+The unadjusted alcohol odds ratio was `r decimal(unadjusted$OR, 3)` (model-based 95% CI `r ci(unadjusted$Lower, unadjusted$Upper)`). The adjusted estimate from the preferred model was `r decimal(get_term("Alcohol involvement"), 3)`. The change in an odds ratio after adjustment can reflect both differences in crash characteristics and the mathematical behavior of odds ratios.
+
+```{r}
+#| label: tbl-regression
+#| tbl-cap: "Complete coefficient summaries for the preferred additive and refined interaction models."
+
+terms_display <- bind_rows(
+  mutate(format_terms(main_terms), Model = "Additive", .before = 1),
+  mutate(format_terms(interaction_terms), Model = "Interaction", .before = 1)
+)
+terms_display$Model[duplicated(terms_display$Model)] <- ""
+knitr::kable(terms_display, format = "pipe", row.names = FALSE, align = c("l", "l", rep("r", 4)))
+```
+
+Estimates and intervals are on the exponentiated scale. Standard errors use the delta method on that scale and Wald tests use the log-odds scale, both with county-clustered covariance. The intercept represents baseline odds at zero vehicles, outside the observed range. The annual terms jointly describe year. The vehicle-count estimate was imprecise under county-clustered inference.
+
+The instructor-requested likelihood ratio test gave $\chi^2(1)$ = `r decimal(table_interaction_test$Statistic[1], 3)` ($p$ = `r p_text(table_interaction_test$P[1])`) for the original models and `r decimal(table_interaction_test$Statistic[2], 3)` ($p$ = `r p_text(table_interaction_test$P[2])`) after revising the annual trend. The refined model's county-clustered Wald test gave $p$ = `r p_text(evening_ratio$P)` for the interaction. We used the additive model for the main estimates and the interaction model for the lighting question. The interaction coefficient estimates the ratio of the nighttime alcohol odds ratio to the daytime alcohol odds ratio.
+
+{{< pagebreak >}}
+
+## Functional form and model diagnostics
+
+One or two vehicles were involved in `r percent(mean(analysis_data$num_vehicles <= 2))` of crashes, and only `r number(sum(analysis_data$num_vehicles >= 5))` involved five or more. A hinge at two vehicles allows one slope between one and two vehicles and another above two. It added little to the fit, so we kept a single vehicle-count slope. The annual proportion fatal was `r percent(mean(analysis_data$fatal[analysis_data$year == 2016]))` in 2016. A separate 2016 offset and a quadratic trend each improved fit. Year indicators fit better still, so some annual differences remain under the preferred model, which preserves a numerical trend.
+
+```{r}
+#| label: tbl-functional-form
+#| tbl-cap: "Same-sample likelihood ratio checks using models with the alcohol-by-lighting interaction."
+
+knitr::kable(transmute(table_form, Check, `Degrees of freedom` = DF,
+                       `Chi-square` = decimal(Statistic, 3), `p-value` = p_text(P)),
+             format = "pipe", row.names = FALSE)
+```
+
+The initial and preferred models converged with finite estimates. All four alcohol-by-lighting groups contained both outcomes, with at least `r number(min(interaction_cells))` of either outcome per group. These checks showed no obvious separation. The largest design-column variance inflation factors were `r decimal(max(vif_initial))` in the initial interaction model and `r decimal(max(vif_final))` in the preferred model.
+
+```{r}
+#| label: fig-diagnostic-plots
+#| fig-cap: "Residuals by fitted probability (left) and influence by leverage (right). Dashed lines mark approximate 95% pointwise bounds under independence. Redder points have larger absolute Pearson residuals."
+#| fig-width: 7.0
+#| fig-height: 2.15
+
+grid::grid.newpage()
+print(fig_residuals, vp = grid::viewport(x = 0.25, width = 0.49))
+print(fig_influence + theme(legend.position = "none"),
+      vp = grid::viewport(x = 0.75, width = 0.49))
+```
+
+In the residual plot, `r sum(abs(binned_residuals$Residual) > binned_residuals$Bound)` of the `r nrow(binned_residuals)` bins fell outside the reference bounds. The largest absolute Pearson and deviance residuals were `r decimal(max(abs(pearson)))` and `r decimal(max(abs(deviance_residual)))`. Maximum leverage was `r decimal(max(leverage), 4)` and maximum Cook's distance was `r decimal(max(cook), 4)`. Refitting without the most influential crash changed any log-odds coefficient by at most `r decimal(influence_change, 4)`. We retained all analytical records.
+
+{{< pagebreak >}}
+
+## Predictive performance
+
+We used five outcome-stratified folds with a fixed random seed. Each crash was scored by a model fitted without its fold, and the majority-class benchmark used the most frequent outcome in each training set. We used a fixed 0.50 cutoff for classification. The full sample was used to choose the model form before cross-validation, and crashes from the same counties and years could appear in both training and testing folds. These scores describe internal performance.
+
+```{r}
+#| label: tbl-confusion
+#| tbl-cap: "Held-out classifications at a 0.50 cutoff."
+
+knitr::kable(data.frame(Actual = rownames(confusion),
+                       `Predicted serious injury` = number(confusion[, 1]),
+                       `Predicted fatal` = number(confusion[, 2]), check.names = FALSE),
+             format = "pipe", row.names = FALSE, align = c("l", "r", "r"))
+```
+
+```{r}
+#| label: tbl-performance
+#| tbl-cap: "Performance based on pooled held-out probabilities."
+
+print_values <- c(percent(table_performance$Value[1:6]),
+                  decimal(table_performance$Value[7:8], 3))
+knitr::kable(data.frame(Metric = table_performance$Metric, Value = print_values),
+             format = "pipe", row.names = FALSE, align = c("l", "r"))
+```
+
+```{r}
+#| label: fig-calibration
+#| fig-cap: "Calibration across ten bins of held-out probabilities. The dashed line marks agreement between predicted and observed proportions."
+#| fig-width: 4.4
+#| fig-height: 2.5
+
+fig_calibration
+```
+
+Accuracy was close to the majority-class baseline. The model identified only `r number(tp)` of `r number(fatal_n)` fatal crashes at this threshold, and the ROC AUC indicates modest discrimination. The calibration plot shows some departures from the diagonal in the middle of the predicted range. The 0.50 threshold would miss nearly all fatal outcomes in a screening application.
+
+{{< pagebreak >}}
+
+## Dependence and sensitivity
+
+The analytical sample covers `r county_count` counties. Crashes in the same county may share road or reporting conditions, so we used county-clustered standard errors for the main estimates. The lag-one correlation of monthly mean residuals was `r decimal(month_lag)`, which suggests that residual temporal structure remains. County clustering allows dependence within each county and assumes independence across counties. The conventional likelihood ratio tests also rely on the independent-outcome likelihood.
+
+Including dawn and dusk as daytime increased the sample to `r number(nobs(twilight_model))` crashes. The alcohol odds ratio remained above 1 in both lighting groups. The confidence interval for the ratio of the two odds ratios included 1 in each analysis.
+
+```{r}
+#| label: tbl-sensitivity
+#| tbl-cap: "Alcohol odds ratios and their ratio, with 95% confidence intervals. The twilight analysis uses county-clustered SEs."
+
+or_with_ci <- function(rows) {
+  paste0(decimal(table_sensitivity$OR[rows], 3), " (",
+         ci(table_sensitivity$Lower[rows], table_sensitivity$Upper[rows]), ")")
+}
+sensitivity_display <- data.frame(
+  Analysis = c("Model-based SEs", "County-clustered SEs", "Twilight as daytime"),
+  Daytime = or_with_ci(c(1, 4, 7)),
+  Nighttime = or_with_ci(c(2, 5, 8)),
+  `Ratio of ORs` = or_with_ci(c(3, 6, 9)),
+  `Interaction p` = p_text(table_sensitivity$P[c(3, 6, 9)]),
+  check.names = FALSE
+)
+knitr::kable(sensitivity_display, format = "pipe", row.names = FALSE,
+             align = c("l", rep("r", 4)))
+```
+
+## Limitations and next steps
+
+The analysis conditions on a crash being recorded as fatal or serious injury. It cannot establish how often crashes occur or how the same predictors relate to less severe crashes. Alcohol and speeding are recorded indicators that may depend on how a crash was investigated. Broad day and night categories also combine roads with different lighting and visibility. Unmeasured characteristics, such as road design or emergency response time, could affect the estimates.
+
+With a longer series and traffic exposure data, we would check how the associations generalize to later years and investigate seasonal or statewide effects. A county- and period-blocked validation design could show how well the model performs when applied in places or times absent from the training data.
+
+## References
+
+```{=latex}
+\begin{small}
+```
+
+::: {#refs}
+:::
+
+```{=latex}
+\end{small}
+```
