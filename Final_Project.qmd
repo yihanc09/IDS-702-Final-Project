@@ -667,8 +667,21 @@ annual_summary <- analysis_data |>
   group_by(Year = year) |>
   summarise(Severe = n(), Fatal = sum(fatal), Observed = mean(fatal),
             Fitted = mean(Fitted), .groups = "drop")
+
+# Member 1 used pointwise Wilson intervals for the yearly proportions.
+z <- qnorm(0.975)
+annual_summary <- annual_summary |>
+  mutate(
+    WilsonCenter = (Observed + z^2 / (2 * Severe)) / (1 + z^2 / Severe),
+    WilsonHalfWidth = z * sqrt(Observed * (1 - Observed) / Severe +
+                                  z^2 / (4 * Severe^2)) / (1 + z^2 / Severe),
+    Lower = WilsonCenter - WilsonHalfWidth,
+    Upper = WilsonCenter + WilsonHalfWidth
+  ) |>
+  select(-WilsonCenter, -WilsonHalfWidth)
 fig_year <- ggplot(annual_summary, aes(Year)) +
   geom_line(aes(y = Observed, color = "Observed"), linewidth = 0.65) +
+  geom_errorbar(aes(ymin = Lower, ymax = Upper), width = 0.15, color = navy, alpha = 0.55) +
   geom_point(aes(y = Observed, color = "Observed"), size = 1.65) +
   geom_line(aes(y = Fitted, color = "Model fit"), linewidth = 0.65, linetype = 2) +
   scale_color_manual(values = c("Observed" = navy, "Model fit" = ochre)) +
@@ -715,13 +728,11 @@ fig_influence <- fig_influence + report_theme
 
 # Data science memo
 
-**For the NCDOT Traffic Safety Unit**
+This memo is for the NCDOT Traffic Safety Unit program manager who oversees corridor reviews. We assume the manager works with crash summaries and may have little formal statistics training.
 
-**Decision:** What should we look for in the next review of severe-crash corridors?
+## Executive summary
 
-## Start with speeding and alcohol in daylight and after dark
-
-In the `r number(nrow(analysis_data))` severe crashes we studied, roughly `r round(100 * mean(analysis_data$fatal))` out of 100 were fatal. Speeding and recorded alcohol involvement stood out. Both were linked to a greater chance that a severe crash ended in death, even after we accounted for differences in the crash records such as lighting, vehicle count, and year.
+For the next corridor review, we would start with speeding and alcohol in daylight and after dark. In the `r number(nrow(analysis_data))` severe crashes we studied, roughly `r round(100 * mean(analysis_data$fatal))` out of 100 were fatal. Speeding and recorded alcohol involvement stood out. Both were linked to a greater chance that a severe crash ended in death, even after we accounted for differences in the crash records such as lighting, vehicle count, and year.
 
 After dark, `r percent(lighting_share(1, 1))` of severe crashes with alcohol recorded were fatal, compared with `r percent(lighting_share(0, 1))` when alcohol was not recorded. We saw the same pattern in daylight. Crashes after dark had a higher fatal share overall, but the evidence was too weak to conclude that the alcohol link itself was stronger after dark. We would look for repeated problems in both settings when reviewing corridors.
 
@@ -736,7 +747,7 @@ fig_lighting_bars
 
 ## Why this matters for the corridor review
 
-NCDOT uses crash records to decide where to investigate road safety. National traffic safety programs also track drinking and driving, speeding, and roadway lighting [@ncdot_crash_data; @nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. In our records, about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 1])` in 100 severe crashes with speeding were fatal, compared with about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 0])` in 100 without recorded speeding.
+NCDOT uses crash records to decide where to investigate. National safety programs track alcohol, speeding, and roadway lighting [@ncdot_crash_data; @nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. In our records, about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 1])` in 100 severe crashes with speeding were fatal, compared with about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 0])` in 100 without recorded speeding.
 
 {{< pagebreak >}}
 
@@ -844,7 +855,7 @@ The initial and preferred models converged with finite estimates. All four alcoh
 
 ```{r}
 #| label: fig-diagnostic-plots
-#| fig-cap: "Observed and fitted annual fatal shares (left) and binned residuals (right). The residual bounds are approximate 95% pointwise references under independence."
+#| fig-cap: "Observed and fitted annual fatal shares (left) and binned residuals (right). Annual bars show Wilson intervals. Annual intervals and residual bounds are pointwise 95% references under independence."
 #| fig-width: 7.0
 #| fig-height: 2.25
 
@@ -979,7 +990,7 @@ if (isTRUE(params$export_outputs)) {
       theme(plot.title = element_text(face = "bold", color = navy, size = 14),
             plot.subtitle = element_text(color = muted, margin = margin(b = 8))),
     annual_severity = fig_year + labs(title = "Recorded severe crashes by year",
-      subtitle = "Observed fatal share and mean model fit within each calendar year"),
+      subtitle = "Observed share with 95% Wilson intervals and mean model fit by year"),
     adjusted_odds = fig_forest + labs(title = "Adjusted associations with a fatal outcome",
       subtitle = "Preferred model, with county-clustered 95% confidence intervals"),
     roc_curve = fig_roc + labs(title = "Discrimination on held-out crashes"),
