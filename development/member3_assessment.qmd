@@ -184,3 +184,61 @@ knitr::kable(data.frame(
             max(abs(deviance_residual)), max(leverage), max(cook), influence_change)
 ), digits = 4)
 ```
+
+# Sensitivity analyses
+
+```{r}
+#| label: assessment-sensitivity
+#| include: false
+
+estimate_contrasts <- function(model, covariance, contrasts) {
+  estimate <- drop(contrasts %*% coef(model))
+  se <- sqrt(diag(contrasts %*% covariance %*% t(contrasts)))
+  data.frame(
+    Contrast = rownames(contrasts),
+    OR = exp(estimate),
+    SE = exp(estimate) * se,
+    Lower = exp(estimate - qnorm(0.975) * se),
+    Upper = exp(estimate + qnorm(0.975) * se),
+    P = 2 * pnorm(-abs(estimate / se)),
+    row.names = NULL
+  )
+}
+
+alcohol_contrasts <- function(model, covariance) {
+  contrasts <- matrix(0, 3, length(coef(model)), dimnames = list(
+    c("Daytime alcohol", "Nighttime alcohol", "Nighttime / daytime OR"),
+    names(coef(model))
+  ))
+  contrasts[1:2, "alcohol"] <- 1
+  contrasts[2:3, "alcohol:nighttime"] <- 1
+  estimate_contrasts(model, covariance, contrasts)
+}
+
+# Treat dawn and dusk as daytime to test one alternative definition.
+twilight_data <- crashes_clean
+is_twilight <- twilight_data$light_original %in% c("Dawn", "Dusk")
+twilight_data$nighttime[is_twilight] <- 0L
+required <- all.vars(formula(model3))
+twilight_data <- add_terms(twilight_data[complete.cases(twilight_data[required]), ])
+twilight_model <- update(refined_interaction, data = twilight_data)
+stopifnot(twilight_model$converged, nobs(twilight_model) > nobs(refined_interaction))
+
+table_sensitivity <- rbind(
+  transform(alcohol_contrasts(refined_interaction, vcov(refined_interaction)),
+            Analysis = "Primary sample, model-based SEs"),
+  transform(alcohol_contrasts(refined_interaction, interaction_vcov),
+            Analysis = "Primary sample, county-clustered SEs"),
+  transform(alcohol_contrasts(twilight_model, county_vcov(twilight_model, twilight_data)),
+            Analysis = "Dawn/dusk as daytime, county-clustered SEs")
+)
+```
+
+The county sandwich covariance allows dependence among crashes recorded in the same county and assumes independence across counties. It cannot account for common shocks across counties. The lighting sensitivity analysis adds dawn and dusk to the daytime group and keeps unknown and other lighting out of the analysis.
+
+```{r}
+#| label: assessment-sensitivity-output
+
+knitr::kable(table_sensitivity[c("Analysis", "Contrast", "OR", "Lower", "Upper", "P")],
+             digits = 3)
+```
