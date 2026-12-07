@@ -645,7 +645,7 @@ Prepared for the NCDOT Traffic Safety Unit program manager responsible for corri
 
 ## Executive summary
 
-For the next NCDOT corridor review, we used logistic regression to study `r number(nrow(analysis_data))` fatal and serious-injury crashes in North Carolina from 2016 through 2025. Recorded speeding and alcohol involvement were associated with higher odds of a fatal outcome after accounting for other crash conditions. The alcohol association was evident in daylight and darkness, with limited evidence that it differed by lighting.
+For the next NCDOT corridor review, we used logistic regression to study `r number(nrow(analysis_data))` fatal and serious-injury crashes in North Carolina from 2016 through 2025. Recorded speeding and alcohol involvement were associated with higher odds of a fatal outcome after accounting for other crash conditions. Alcohol involvement was associated with higher fatal odds in both lighting conditions. The data left the size and direction of any difference between those associations uncertain.
 
 Review corridors with repeated speeding-related severe crashes for possible speed-management measures. Ask local partners to include daytime and evening impaired-driving prevention. Check local crash patterns and roadway conditions before selecting sites or measures.
 
@@ -684,7 +684,7 @@ knitr::kable(
 
 ## Use the charts to guide corridor reviews
 
-Among severe crashes with the same other recorded conditions, alcohol involvement was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. The results leave room for a similar association in both settings. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects), consistent with the observed fatal shares (@fig-speeding).
+Among severe crashes with the same other recorded conditions, alcohol involvement was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. The estimated association was stronger in daylight, but the data also support similar associations in the two settings. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects), consistent with the observed fatal shares (@fig-speeding).
 
 ```{r}
 #| label: fig-speeding
@@ -734,11 +734,13 @@ knitr::kable(table_descriptive, format = "pipe", row.names = FALSE, align = c("l
 
 ## Model specification
 
-Binomial logistic regression models the log odds of fatal versus serious injury. The unadjusted model compared crashes with and without recorded alcohol involvement using alcohol as its sole predictor. On the same records, adjusted models account for speeding, lighting, motorcycle involvement, vehicle count, and year, which may differ by alcohol involvement and relate to severity.
+**Research questions.** Among recorded severe crashes, which conditions are associated with fatal odds after adjustment? Does the alcohol association differ by lighting?
 
-In the additive model, each additional vehicle has the same log-odds slope. Year enters as $t=\mathrm{year}-2016$, $(t-4.5)^2-4.5^2$, and a 2016 indicator. Since $t$ runs from 0 to 9, 4.5 is the midpoint. Centering the square there changes the coefficient interpretation while preserving the fitted curve. Subtracting $4.5^2$ makes the quadratic term zero in 2016. The indicator lets the unusually high 2016 fatal share depart from the smooth trend. The interaction model adds alcohol involvement multiplied by nighttime.
+We modeled the log odds of fatal versus serious injury using binomial logistic regression. The unadjusted model used only recorded alcohol involvement. The adjusted models use the same crashes and include speeding, lighting, motorcycle involvement, vehicle count, and year. These factors may vary by alcohol involvement and relate to severity.
 
-The likelihood assumes independent crashes given the predictors and a suitable form for the log odds. @fig-forest displays exponentiated estimates with linear spacing and 1 marking equal odds.
+In the additive model each additional vehicle has the same log-odds slope. With $t$ equal to year minus 2016, year enters as $t$, $(t-4.5)^2-4.5^2$, and a 2016 indicator. Centering the square at 4.5, the midpoint of 2016–2025, makes the linear coefficient the local slope at that midpoint. Subtracting $4.5^2$ sets the quadratic term to zero in 2016. The indicator lets 2016 depart from the fitted trend. The interaction model adds alcohol multiplied by nighttime.
+
+The likelihood assumes conditional independence and a suitable form for the log odds. @fig-forest shows exponentiated estimates on a linear odds-ratio axis, where 1 marks equal odds.
 
 ```{r}
 #| label: fig-forest
@@ -754,11 +756,11 @@ fig_forest
 
 ## Adjusted estimates and interaction
 
-**Main associations.** Before adjustment, severe crashes with alcohol recorded had `r round(100 * (unadjusted$OR - 1))`% higher fatal odds than those without it (OR `r decimal(unadjusted$OR, 3)`, 95% CI `r ci(unadjusted$Lower, unadjusted$Upper)`). Holding the other predictors fixed, the preferred additive model estimated `r round(100 * (alcohol_effect$OR - 1))`% higher odds with recorded alcohol and `r round(100 * (speeding_effect$OR - 1))`% higher odds with recorded speeding. Darkness was associated with `r round(100 * (nighttime_effect$OR - 1))`% higher odds than daylight. Motorcycle involvement was associated with `r round(100 * (1 - motorcycle_effect$OR))`% lower odds among the recorded severe crashes.
+**Main associations.** Before adjustment, severe crashes with alcohol recorded had `r round(100 * (unadjusted$OR - 1))`% higher fatal odds than those without it (OR `r decimal(unadjusted$OR, 3)`, 95% CI `r ci(unadjusted$Lower, unadjusted$Upper)`). Holding the other predictors fixed, the preferred additive model estimated `r round(100 * (alcohol_effect$OR - 1))`% higher fatal odds with recorded alcohol involvement (95% CI for the OR `r ci(alcohol_effect$Lower, alcohol_effect$Upper)`) and `r round(100 * (speeding_effect$OR - 1))`% higher fatal odds with recorded speeding (95% CI `r ci(speeding_effect$Lower, speeding_effect$Upper)`). Relative to daylight, darkness was associated with `r round(100 * (nighttime_effect$OR - 1))`% higher fatal odds. Compared with crashes without a motorcycle, those involving a motorcycle had `r round(100 * (1 - motorcycle_effect$OR))`% lower fatal odds in this severe-crash sample.
 
 **Vehicle count and year.** Each additional vehicle was associated with roughly `r round(100 * (vehicle_effect$OR - 1))`% higher fatal odds, holding other predictors fixed (OR `r decimal(vehicle_effect$OR, 3)`, 95% CI `r ci(vehicle_effect$Lower, vehicle_effect$Upper)`). The estimated increase was small, and the interval assumes independent crash outcomes after adjustment. To interpret year, compare actual years with all other predictors fixed. The model estimates `r round(100 * (year_effect$OR - 1))`% higher fatal odds in 2025 than 2017 (OR `r decimal(year_effect$OR, 3)`, 95% CI `r ci(year_effect$Lower, year_effect$Upper)`). At the same crash conditions, the 2016 indicator multiplies the fitted odds for 2016 by `r decimal(first_year_effect$OR, 2)` relative to the smooth trend at that year. The 2025–2017 interval includes equal odds.
 
-**Interaction.** Let $A$ indicate recorded alcohol involvement and $N$ indicate darkness. In daylight ($N=0$), the log-odds contrast for alcohol is $\hat\beta_A$. In darkness ($N=1$), it is $\hat\beta_A+\hat\beta_{AN}$. @tbl-interaction-contrasts shows the coefficient sums and their exponentiated values.
+**Interaction.** Let $A$ indicate recorded alcohol involvement and $N$ indicate darkness. In daylight ($N=0$), the log-odds contrast for alcohol is $\hat\beta_A$. In darkness ($N=1$), it is $\hat\beta_A+\hat\beta_{AN}$. @tbl-interaction-contrasts shows the coefficient sums and their exponentiated values. For a sum, the standard error uses both coefficient variances and their covariance.
 
 ```{r}
 #| label: tbl-interaction-contrasts
@@ -787,9 +789,9 @@ knitr::kable(
 )
 ```
 
-Holding other predictors fixed, recorded alcohol was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher odds in darkness. The interaction term estimates the ratio of these alcohol ORs (darkness divided by daylight). Its point estimate suggests an alcohol OR about `r round(100 * (1 - evening_ratio$OR))`% smaller in darkness. The interval includes 1, so the direction of modification is uncertain. Looking at the same interaction from the lighting side, darkness was associated with `r round(100 * (night_without_alcohol$OR - 1))`% higher odds with no recorded alcohol and `r round(100 * (night_with_alcohol$OR - 1))`% higher odds when alcohol was recorded.
+Holding other predictors fixed, recorded alcohol was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher odds in darkness. The interaction term estimates the ratio of these alcohol ORs (darkness divided by daylight). The alcohol OR was estimated to be about `r round(100 * (1 - evening_ratio$OR))`% smaller in darkness. The interval is compatible with an alcohol OR about `r round(100 * (1 - evening_ratio$Lower))`% smaller to `r round(100 * (evening_ratio$Upper - 1))`% larger in darkness. Looking at the same interaction from the lighting side, darkness was associated with `r round(100 * (night_without_alcohol$OR - 1))`% higher odds with no recorded alcohol and `r round(100 * (night_with_alcohol$OR - 1))`% higher odds when alcohol was recorded.
 
-The full model adds only the alcohol-by-nighttime term. The likelihood ratio test of $H_0:\beta_{AN}=0$ versus $H_A:\beta_{AN}\ne 0$ gave $G^2 = 2(\ell_{\mathrm{full}} - \ell_{\mathrm{reduced}}) = `r decimal(table_interaction_test$Statistic[2], 3)`$ (1 df, $p$ = `r p_text(table_interaction_test$P[2])`). We used the additive model for the overall adjusted comparisons and the interaction model for the lighting-specific estimates. See @tbl-regression for all fitted coefficients.
+The full model adds only the alcohol-by-nighttime term. The likelihood ratio test of $H_0:\beta_{AN}=0$ versus $H_A:\beta_{AN}\ne 0$ gave $G^2 = 2(\ell_{\mathrm{full}} - \ell_{\mathrm{reduced}}) = `r decimal(table_interaction_test$Statistic[2], 3)`$ (1 df, $p$ = `r p_text(table_interaction_test$P[2])`). The test gave limited evidence that the alcohol OR differs by lighting. We used the additive model for the overall adjusted comparisons and the interaction model to answer the lighting question directly. See @tbl-regression for all fitted coefficients.
 
 {{< pagebreak >}}
 
