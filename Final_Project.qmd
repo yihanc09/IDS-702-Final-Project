@@ -317,6 +317,17 @@ table_interaction_test <- rbind(
 
 stopifnot(!anyNA(analysis_data$county))
 
+interaction_fit_by_year <- analysis_data |>
+  mutate(Fitted = fitted(refined_interaction)) |>
+  group_by(Year = year, Alcohol = if_else(alcohol == 1L, "Recorded", "Not recorded"),
+           Lighting = if_else(nighttime == 1L, "Darkness", "Daylight")) |>
+  summarise(Severe = n(), Fatal = sum(fatal), Observed = mean(fatal),
+            Fitted = mean(Fitted), .groups = "drop") |>
+  mutate(Gap = Observed - Fitted)
+largest_interaction_gap <- slice_max(interaction_fit_by_year, abs(Gap), n = 1, with_ties = FALSE)
+stopifnot(sum(interaction_fit_by_year$Severe) == nobs(refined_interaction),
+          sum(interaction_fit_by_year$Fatal) == sum(analysis_data$fatal))
+
 p_fitted <- fitted(final_model)
 raw_residual <- analysis_data$fatal - p_fitted
 pearson <- residuals(final_model, type = "pearson")
@@ -834,6 +845,8 @@ Crashes in the same county or time period may share road conditions, traffic pat
 
 We also tried a separate coefficient for each year and, in a separate analysis, counted dawn and dusk as daytime (`r number(nobs(twilight_model))` crashes). Across these checks, recorded alcohol involvement remained associated with higher estimated fatal odds in both lighting groups. Each confidence interval for the ratio of the alcohol ORs included 1 (@tbl-sensitivity).
 
+**Fit within alcohol and lighting groups.** We also compared fitted and observed fatal shares within each year, alcohol, and lighting group in the interaction model. The largest gap was `r decimal(100 * abs(largest_interaction_gap$Gap), 1)` percentage points in `r largest_interaction_gap$Year` (`r tolower(largest_interaction_gap$Lighting)`, alcohol `r tolower(largest_interaction_gap$Alcohol)`, `r number(largest_interaction_gap$Severe)` crashes). These group differences reflect both model fit and sampling variability.
+
 ```{r}
 #| label: tbl-sensitivity
 #| tbl-cap: "Alcohol odds ratios and their ratio across model and sample choices, with model-based 95% confidence intervals."
@@ -916,6 +929,7 @@ if (isTRUE(params$export_outputs)) {
     interaction_contrasts = contrast_display,
     alcohol_sensitivity = table_sensitivity,
     annual_severity = annual_summary,
+    interaction_fit_by_year = interaction_fit_by_year,
     county_severity = select(county_summary, County, Severe, Fatal, Share, Band),
     alcohol_lighting_counts = select(lighting_counts, Lighting, Alcohol, Severe, Fatal, Share)
   )
