@@ -19,6 +19,11 @@ I integrated Member 1's crash-level cleaning and exploratory analysis with Membe
 | Assessment for inference | I replaced the classification and cross-validation section with checks of functional form, data support, observed versus fitted severity, and influence on the fitted coefficients. I removed Wilson intervals from the annual diagnostic and plotted observed and fitted fatal shares. [Functional form checks](../outputs/member3/functional_form.csv) · [Annual trend](../outputs/member3/annual_severity.png) · [Grouped residuals](../outputs/member3/binned_residuals.png) |
 | Sensitivity and limitations | I compared estimates after allowing separate baseline effects by year or county and after including dawn and dusk as daytime. I reported model-based intervals and explained that they rely on conditional independence, which county indicators alone cannot establish. I documented what additional data could support a follow-up analysis. [Sensitivity results](../outputs/member3/alcohol_sensitivity.csv) |
 
+## Final review
+
+- The appendix states both inferential questions and explains the alcohol and speeding estimates alongside their model-based intervals. The discussion gives the range of plausible differences between the daylight and darkness alcohol odds ratios and explains why their comparison uses the covariance of coefficients.
+- The interaction model assessment compares observed and fitted fatal shares across 40 groups defined by year, alcohol involvement, and lighting. This checks within-year fit for the groups used to answer the interaction question. [Grouped fit results](../outputs/member3/interaction_fit_by_year.csv)
+
 ## Reproducibility
 
 The final report contains a two-page memo and five-page technical appendix, with analysis code hidden in the PDF. I regenerated the English-language tables and figures, checked the rendered report, and updated the README and Member 3 handoff to match the revision. [Final report](../Final_Project.pdf) · [Member 3 handoff](../development/member3_assessment.qmd) · [Render commands](../README.md#reproduce-the-report-and-figures)

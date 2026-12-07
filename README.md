@@ -9,7 +9,7 @@ We looked at 51,741 recorded fatal and serious-injury crashes to help the NCDOT 
 ## What stood out
 
 - **Speeding and alcohol were associated with higher fatal odds among severe crashes.** Holding the other model variables fixed, recorded speeding was associated with 62% higher fatal odds (OR 1.62), and recorded alcohol involvement with 45% higher fatal odds (OR 1.45).
-- **The alcohol association appeared in daylight and darkness.** The interaction model estimated 51% higher fatal odds in daylight and 42% higher odds in darkness when comparing severe crashes with versus without recorded alcohol involvement. The darkness-to-daylight ratio of those odds ratios was 0.94 (model-based 95% CI 0.85–1.04). The evidence for a difference by lighting was limited.
+- **The alcohol association appeared in daylight and darkness.** The interaction model estimated 51% higher fatal odds in daylight and 42% higher odds in darkness when comparing severe crashes with versus without recorded alcohol involvement. The darkness-to-daylight ratio of those odds ratios was 0.94 (model-based 95% CI 0.85–1.04). That interval is compatible with an alcohol odds ratio about 15% smaller to 4% larger in darkness. The likelihood ratio test gave limited evidence for a difference by lighting (p = 0.224).
 - **The next corridor review can act on both findings.** Start with corridors where speeding recurs in severe crash reports and assess local conditions before selecting speed-management measures. Include both daytime and evening impaired-driving prevention.
 
 ## Explore the results
@@ -28,9 +28,9 @@ The statewide fatal share was 27.4%. The map uses the severe crashes retained in
 
 ![Forest plot of selected adjusted odds ratios and model-based 95% confidence intervals.](outputs/member3/adjusted_odds.png)
 
-The technical appendix checks the year and vehicle-count terms, compares observed with fitted severity, assesses influential crashes, and tests the sensitivity of the alcohol comparisons to year, county, and lighting choices. The confidence intervals and tests assume independence after conditioning on the included predictors.
+The technical appendix checks the year and vehicle-count terms, compares observed with fitted severity, assesses influential crashes, and examines how the alcohol comparisons change with year, county, and lighting choices. The interaction model fit check also compares observed and fitted fatal shares within each year, lighting, and alcohol group. The confidence intervals and tests assume independence after conditioning on the included predictors.
 
-[Full regression results](outputs/member3/regression_results.csv) · [Interaction contrasts](outputs/member3/interaction_contrasts.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Functional form checks](outputs/member3/functional_form.csv) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv)
+[Full regression results](outputs/member3/regression_results.csv) · [Interaction contrasts](outputs/member3/interaction_contrasts.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Functional form checks](outputs/member3/functional_form.csv) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv) · [Interaction model fit by year](outputs/member3/interaction_fit_by_year.csv)
 
 The analysis estimates associations among crashes already classified as fatal or serious injury. Estimating crash risk per mile or the effect of a specific intervention would require other data.
 
