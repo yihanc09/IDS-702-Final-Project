@@ -42,3 +42,43 @@ window.addEventListener("scroll", scheduleUpdate, {passive:true});
 window.addEventListener("resize", scheduleUpdate);
 window.addEventListener("load", scheduleUpdate);
 wide.addEventListener("change", scheduleUpdate);
+
+const countyMap = document.querySelector("#county-map");
+const countySelect = document.querySelector("#county-select");
+const countyOutline = countyMap.querySelector(".county-outline");
+const countyName = document.querySelector("#county-name");
+const countyShare = document.querySelector("#county-share");
+const countyFatal = document.querySelector("#county-fatal");
+const countySevere = document.querySelector("#county-severe");
+const countySmallSample = document.querySelector("#county-small-sample");
+const formatCount = new Intl.NumberFormat("en-US");
+const formatShare = new Intl.NumberFormat("en-US", {style:"percent", minimumFractionDigits:1, maximumFractionDigits:1});
+
+function showCounty() {
+  const option = countySelect.selectedOptions[0];
+  const selected = Boolean(option.value);
+  const severe = selected ? Number(option.dataset.severe) : 51741;
+  const fatal = selected ? Number(option.dataset.fatal) : 14195;
+  countyName.textContent = selected ? option.textContent : "North Carolina";
+  countyShare.textContent = formatShare.format(fatal / severe);
+  countyFatal.textContent = formatCount.format(fatal);
+  countySevere.textContent = formatCount.format(severe);
+  countySmallSample.hidden = severe >= 100;
+  if (selected) {
+    const shape = document.getElementById("county-" + option.value);
+    countyOutline.setAttribute("d", shape.getAttribute("d"));
+  } else {
+    countyOutline.removeAttribute("d");
+  }
+}
+
+countyMap.addEventListener("click", (event) => {
+  const county = event.target.closest("[data-county]");
+  if (!county) return;
+  countySelect.value = county.dataset.county;
+  showCounty();
+});
+countySelect.addEventListener("change", showCounty);
+countySelect.closest(".county-control").hidden = false;
+countyMap.classList.add("map-ready");
+showCounty();

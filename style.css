@@ -1,5 +1,6 @@
-@font-face {font-family:Newsreader;src:url("assets/newsreader.woff2") format("woff2");font-weight:400 600;font-display:swap}
-@font-face {font-family:"Public Sans";src:url("assets/public-sans.woff2") format("woff2");font-weight:400 750;font-display:swap}
+@font-face {font-family:"Instrument Serif";src:url("assets/instrument-serif.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face {font-family:"Instrument Serif";src:url("assets/instrument-serif-italic.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
+@font-face {font-family:"IBM Plex Sans";src:url("assets/ibm-plex-sans.woff2") format("woff2");font-weight:400 700;font-display:swap}
 
 :root {
   color-scheme:light;
@@ -11,8 +12,8 @@
   --rust:#a63d2a;
   --rust-dark:#883420;
   --neutral:#737f82;
-  --serif:Newsreader,Georgia,serif;
-  --sans:"Public Sans",Arial,sans-serif;
+  --serif:"Instrument Serif",Georgia,serif;
+  --sans:"IBM Plex Sans",Arial,sans-serif;
 }
 *,*::before,*::after {box-sizing:border-box}
 html {scroll-behavior:smooth}
@@ -25,7 +26,7 @@ a:hover {color:var(--rust)}
 .skip:focus {transform:none}
 .shell {width:min(100% - 6rem,1336px);margin-inline:auto}
 .mast {min-height:69px;display:flex;justify-content:space-between;align-items:center;gap:1rem;border-bottom:1px solid var(--ink)}
-.wordmark {font:550 1.38rem/1 var(--serif);letter-spacing:-.025em;text-decoration:none;white-space:nowrap}
+.wordmark {font:400 1.56rem/1 var(--serif);letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
 .mast nav {display:flex;gap:clamp(.85rem,3.4vw,3.4rem);flex-wrap:wrap}
 .mast nav a {font-size:.875rem;text-decoration:none}
 .mast nav a:hover {text-decoration:underline}
@@ -33,9 +34,10 @@ a:hover {color:var(--rust)}
 .cover-copy {padding:clamp(1.8rem,4.4vw,4.25rem) 0 clamp(1.25rem,4vw,3.6rem);display:flex;flex-direction:column;align-items:flex-start}
 .kicker {color:var(--rust-dark);font-size:.875rem;line-height:1.35;font-weight:690;letter-spacing:.075em;text-transform:uppercase}
 .cover .kicker span {margin-left:.45rem;color:var(--quiet);white-space:nowrap}
-h1,h2,.step h3,.chart h3 {font-family:var(--serif);font-weight:475;letter-spacing:-.04em}
-h1 {font-size:clamp(4rem,8.5vw,9rem);line-height:.825;margin:1.15rem 0 1.45rem;white-space:nowrap}
-.deck {font-family:var(--serif);font-size:clamp(1.36rem,2.15vw,2rem);line-height:1.17;max-width:23ch}
+h1,h2,.step h3,.chart h3 {font-family:var(--serif);font-weight:400;letter-spacing:-.018em}
+h1 {font-size:clamp(4.55rem,9.7vw,10.2rem);line-height:.805;margin:1.15rem 0 1.45rem;white-space:nowrap}
+h1 em {color:var(--rust-dark)}
+.deck {font-family:var(--serif);font-size:clamp(1.75rem,2.5vw,2.42rem);line-height:1.02;max-width:23ch}
 .byline {font-size:.9rem;margin-top:1.35rem;color:var(--sub)}
 .byline strong {color:var(--ink)}
 .start {margin-top:clamp(1.25rem,3.25vw,2.7rem);display:inline-block;font-size:.875rem;font-weight:670;color:var(--rust-dark);padding-block:.25rem}
@@ -137,7 +139,7 @@ h2 {font-size:clamp(2.8rem,5.2vw,5.25rem);line-height:.94}
   .mast nav a {font-size:.83rem}
   .cover {display:block;margin-top:0;padding-bottom:1.15rem}
   .cover-copy {padding:2rem 0 1.35rem}
-  h1 {font-size:clamp(4rem,13.5vw,6.5rem);margin:1.03rem 0 1rem}
+  h1 {font-size:clamp(4rem,14.65vw,7.6rem);margin:1.03rem 0 1rem}
   h1 br {display:none}
   .cover .kicker span {margin-left:.22rem}
   .deck {max-width:26ch}
@@ -159,3 +161,82 @@ h2 {font-size:clamp(2.8rem,5.2vw,5.25rem);line-height:.94}
   .dots {gap:4px}
 }
 @media (prefers-reduced-motion:reduce) {html {scroll-behavior:auto}.stage .chart {animation:none}}
+
+.geography {
+  --map-under:#f6dfba;
+  --map-low:#efbd81;
+  --map-middle:#dc8d58;
+  --map-high:#bb573b;
+  --map-highest:#843623;
+  --map-small:#c7cdca;
+  padding-block:clamp(3.25rem,6vw,6rem);
+  background:#f0f1ed;
+  border-top:1px solid #c6ccc6;
+}
+.geography-inner {max-width:1120px}
+.map-intro {
+  display:grid;
+  grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);
+  gap:1.25rem clamp(2rem,6vw,6rem);
+  align-items:end;
+  padding-bottom:1.65rem;
+}
+.map-intro h2 {margin:.45rem 0 0;max-width:19ch}
+.map-intro>p {color:var(--sub);max-width:32ch;padding-bottom:.25rem}
+.atlas {border-block:1px solid #9fa8a2}
+.atlas-grid {display:grid;grid-template-columns:minmax(0,1fr) minmax(12rem,15rem);align-items:stretch}
+.map-field {min-width:0;background:#e7edeb}
+#county-map {display:block;width:100%;height:auto;overflow:hidden}
+.context-land {fill:#f7f5ee;stroke:#aeb8b1;stroke-width:.8;fill-rule:evenodd}
+.county {stroke:#f6f3e9;stroke-width:.9;stroke-linejoin:round;fill-rule:evenodd}
+.county-outline {fill:transparent;stroke:#222d2b;stroke-width:2.35;stroke-linejoin:round;pointer-events:none}
+.atlas-labels {font:650 12.5px var(--sans);letter-spacing:.12em;fill:#4e6460;text-anchor:middle;pointer-events:none}
+.atlas-labels text:last-child {font-style:italic;fill:#536e68}
+.under {--map-swatch:var(--map-under)}
+.low {--map-swatch:var(--map-low)}
+.middle {--map-swatch:var(--map-middle)}
+.high {--map-swatch:var(--map-high)}
+.highest {--map-swatch:var(--map-highest)}
+.small {--map-swatch:var(--map-small)}
+.county {fill:var(--map-swatch)}
+.map-ready .county {cursor:pointer}
+.map-ready .county:hover {filter:brightness(.92)}
+.county-readout {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:1.1rem;
+  justify-content:center;
+  padding:clamp(1rem,2vw,1.55rem);
+  background:#f8f7f3;
+  border-left:1px solid #b7c1b9;
+}
+.county-control label {display:block;font-weight:650;font-size:.87rem;margin-bottom:.24rem}
+.county-control select {
+  width:100%;
+  max-width:100%;
+  color:var(--ink);
+  background:#fbfaf7;
+  border:1px solid #919a92;
+  border-radius:2px;
+  font:400 .86rem var(--sans);
+  padding:.47rem .45rem;
+}
+.county-readout h3 {font:400 1.65rem/1.01 var(--serif);margin-bottom:.25rem}
+.county-rate {display:flex; flex-wrap:wrap;align-items:baseline;gap:.18rem .55rem}
+.county-rate strong {font:400 3.42rem/.9 var(--serif);color:var(--rust-dark);font-variant-numeric:lining-nums}
+.county-rate span,.county-counts,#county-small-sample {font-size:.86rem;line-height:1.32;color:var(--sub)}
+.county-counts {margin-top:.5rem}
+#county-small-sample {margin-top:.4rem}
+.map-legend {display:flex;flex-wrap:wrap;gap:.35rem 1.15rem;padding:.8rem 0 .25rem;list-style:none}
+.map-legend li {display:flex;align-items:center;gap:.35rem;font-size:.86rem}
+.map-legend i {width:.78rem;height:.78rem;background:var(--map-swatch);border:1px solid #51433742}
+.atlas figcaption {font-size:.88rem;line-height:1.4;padding:.45rem 0 .85rem;color:var(--sub)}
+@media (max-width:760px) {
+  .map-intro,.atlas-grid {grid-template-columns:1fr}
+  .map-intro {gap:.6rem}
+  .map-intro>p {max-width:48ch}
+  .county-readout {border-left:0;border-top:1px solid #b7c1b9;padding:.85rem 1rem;gap:.7rem}
+  .county-rate strong {font-size:2.95rem}
+  .atlas-labels {font-size:17px}
+}
