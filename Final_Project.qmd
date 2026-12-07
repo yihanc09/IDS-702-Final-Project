@@ -392,6 +392,8 @@ estimate_contrasts <- function(model, covariance, contrasts) {
   se <- sqrt(diag(contrasts %*% covariance %*% t(contrasts)))
   data.frame(
     Contrast = rownames(contrasts),
+    LogOdds = estimate,
+    LogSE = se,
     OR = exp(estimate),
     SE = exp(estimate) * se,
     Lower = exp(estimate - qnorm(0.975) * se),
@@ -501,14 +503,14 @@ p_text <- function(x) ifelse(x < 0.001, "<0.001", decimal(x, 3))
 ci <- function(lower, upper) paste(decimal(lower, 3), decimal(upper, 3), sep = "–")
 
 term_labels <- c(
-  "(Intercept)" = "Intercept (baseline odds)",
+  "(Intercept)" = "Intercept",
   alcohol = "Alcohol involvement",
   speeding = "Speeding",
   nighttime = "Nighttime",
   motorcycle = "Motorcycle involvement",
   num_vehicles = "Vehicles involved (per vehicle)",
   year_centered = "Year (linear component)",
-  first_year = "2016 offset",
+  first_year = "2016 indicator",
   year_curve = "Year (quadratic component)",
   "alcohol:nighttime" = "Alcohol × nighttime"
 )
@@ -530,16 +532,38 @@ interaction_terms <- coefficient_table(refined_interaction, interaction_vcov, TR
 interaction_results <- alcohol_contrasts(refined_interaction, interaction_vcov)
 format_terms <- function(result) {
   data.frame(
-    Term = result$Contrast, Estimate = decimal(result$OR, 3),
-    SE = decimal(result$SE, 3), `95% CI` = ci(result$Lower, result$Upper),
+    Term = result$Contrast, `Log estimate` = decimal(result$LogOdds, 3),
+    `Exp(estimate)` = decimal(result$OR, 3), `Exp. SE` = decimal(result$SE, 3),
+    `95% CI` = ci(result$Lower, result$Upper),
     `p-value` = p_text(result$P), check.names = FALSE
   )
 }
 evening_ratio <- interaction_results[3, ]
-unadjusted <- coefficient_table(model1, vcov(model1))[2, ]
-get_term <- function(term) main_terms$OR[main_terms$Contrast == term]
+unadjusted_terms <- coefficient_table(model1, vcov(model1))
+unadjusted <- unadjusted_terms[2, ]
+speeding_effect <- filter(main_terms, Contrast == "Speeding")
+alcohol_effect <- filter(main_terms, Contrast == "Alcohol involvement")
+nighttime_effect <- filter(main_terms, Contrast == "Nighttime")
+motorcycle_effect <- filter(main_terms, Contrast == "Motorcycle involvement")
+vehicle_effect <- filter(main_terms, Contrast == "Vehicles involved (per vehicle)")
+first_year_effect <- filter(main_terms, Contrast == "2016 indicator")
 
-model_list <- list("1. Alcohol only" = model1, "2. Initial additive" = model2,
+# Compare two actual years with the other predictors fixed.
+year_examples <- add_terms(transform(analysis_data[rep(1L, 2), ], year_centered = c(1, 9)))
+year_design <- model.matrix(delete.response(terms(final_model)), year_examples)
+year_contrast <- year_design[2, , drop = FALSE] - year_design[1, , drop = FALSE]
+rownames(year_contrast) <- "2025 versus 2017"
+year_effect <- estimate_contrasts(final_model, final_vcov, year_contrast)
+
+# With alcohol present, the nighttime contrast adds the interaction coefficient.
+night_contrast <- matrix(0, 1, length(coef(refined_interaction)), dimnames = list(
+  "Nighttime versus daytime with alcohol", names(coef(refined_interaction))
+))
+night_contrast[1, c("nighttime", "alcohol:nighttime")] <- 1
+night_with_alcohol <- estimate_contrasts(refined_interaction, interaction_vcov, night_contrast)
+night_without_alcohol <- filter(interaction_terms, Contrast == "Nighttime without alcohol")
+
+model_list <- list("1. Unadjusted" = model1, "2. Initial additive" = model2,
                    "3. Initial interaction" = model3, "4. Refined additive" = final_model,
                    "5. Refined interaction" = refined_interaction)
 model_summary <- data.frame(
@@ -712,8 +736,8 @@ fig_forest <- ggplot(forest_data, aes(OR, Contrast)) +
   geom_vline(xintercept = 1, linetype = 2, color = muted) +
   geom_segment(aes(x = Lower, xend = Upper, yend = Contrast), linewidth = 0.7, color = teal) +
   geom_point(color = navy, size = 2.1) +
-  scale_x_log10(breaks = c(.7, .85, 1, 1.2, 1.45, 1.75)) +
-  labs(x = "Adjusted odds ratio (log scale)", y = NULL) +
+  scale_x_continuous(breaks = seq(.75, 1.75, .25)) +
+  labs(x = "Adjusted odds ratio", y = NULL) +
   report_theme + theme(panel.grid.major.y = element_blank())
 
 roc_points <- tibble(Score = predicted, Outcome = observed) |>
@@ -827,7 +851,7 @@ We used NCDOT crash records [@ncdot_crash_dataset] and logistic regression to ac
 
 ## Data and analytical sample
 
-The source contained `r number(n_original)` crashes with unique identifiers. The outcome was coded 1 for fatal and 0 for serious injury. We grouped all three dark lighting categories as nighttime, including dark roads with unknown roadway lighting. We excluded `r number(n_twilight)` dawn or dusk records and `r number(n_unknown_other)` with unknown or other lighting. No other primary model variables required exclusions. The analysis retained `r percent(nrow(analysis_data) / n_original)` of the records. County names were joined to R’s [maps package](https://CRAN.R-project.org/package=maps) boundaries. The memo map grays out counties with fewer than 100 records.
+NCDOT supplied `r number(n_original)` crash records and `r ncol(crashes_raw)` variables [@ncdot_crash_dataset]. We coded fatal as 1 and serious injury as 0. Nighttime combines three darkness categories, including unknown roadway lighting. We excluded `r number(n_twilight)` dawn/dusk and `r number(n_unknown_other)` unknown or other lighting records. No further model exclusions were needed. We retained `r percent(nrow(analysis_data) / n_original)` of records and joined county names to the R maps boundaries for @fig-county-map.
 
 ```{r}
 #| label: tbl-descriptive
@@ -838,16 +862,18 @@ knitr::kable(table_descriptive, format = "pipe", row.names = FALSE, align = c("l
 
 ## Model specification
 
-We used binomial logistic regression for the two-outcome response. The initial alcohol-only model was followed by models adjusting for speeding, lighting, motorcycle involvement, vehicle count, and year on the same records. These crash characteristics may differ by alcohol involvement. The likelihood assumes independent outcomes given the predictors. Stable estimation requires adequate variation and a suitable functional form.
+Binomial logistic regression models the log odds of fatal versus serious injury. The unadjusted model compared crashes with and without recorded alcohol involvement using alcohol as its sole predictor. On the same records, adjusted models account for speeding, lighting, motorcycle involvement, vehicle count, and year, which may differ by alcohol involvement and relate to severity.
 
-The preferred additive model treats vehicle count as linear. With $t$ equal to year minus 2016, the annual terms are $t$, $(t-4.5)^2-4.5^2$ and a 2016 indicator. The refined interaction model adds the product of alcohol involvement and nighttime.
+In the additive model, each additional vehicle has the same log-odds slope. Year enters as $t=\mathrm{year}-2016$, $(t-4.5)^2-4.5^2$, and a 2016 indicator. Since $t$ runs from 0 to 9, 4.5 is the midpoint. Centering the square there changes the coefficient interpretation while preserving the fitted curve. Subtracting $4.5^2$ makes the quadratic term zero in 2016. The indicator lets the unusually high 2016 fatal share depart from the smooth trend. The interaction model adds alcohol involvement multiplied by nighttime.
+
+The likelihood assumes independent crashes given the predictors and a suitable form for the log odds. @fig-forest displays exponentiated estimates with linear spacing and 1 marking equal odds.
 
 ```{r}
 #| label: fig-forest
 #| fig-pos: H
 #| fig-cap: "Selected associations from the preferred additive model, with county-clustered 95% confidence intervals."
 #| fig-width: 6.4
-#| fig-height: 1.70
+#| fig-height: 1.46
 
 fig_forest
 ```
@@ -856,23 +882,42 @@ fig_forest
 
 ## Adjusted estimates and interaction
 
-The unadjusted alcohol odds ratio was `r decimal(unadjusted$OR, 3)` (model-based 95% CI `r ci(unadjusted$Lower, unadjusted$Upper)`). The adjusted estimate from the preferred model was `r decimal(get_term("Alcohol involvement"), 3)`. Speeding had the largest positive adjusted odds ratio among the binary terms in the preferred model. The motorcycle estimate compares outcomes only among recorded severe crashes.
+**Main associations.** Before adjustment, severe crashes with alcohol recorded had `r round(100 * (unadjusted$OR - 1))`% higher fatal odds than those without it (OR `r decimal(unadjusted$OR, 3)`, 95% CI `r ci(unadjusted$Lower, unadjusted$Upper)`). Holding the other predictors fixed, the preferred additive model estimated `r round(100 * (alcohol_effect$OR - 1))`% higher odds with recorded alcohol and `r round(100 * (speeding_effect$OR - 1))`% higher odds with recorded speeding. Darkness was associated with `r round(100 * (nighttime_effect$OR - 1))`% higher odds than daylight. Motorcycle involvement was associated with `r round(100 * (1 - motorcycle_effect$OR))`% lower odds among the recorded severe crashes.
+
+**Vehicle count and year.** Each additional vehicle was associated with roughly `r round(100 * (vehicle_effect$OR - 1))`% higher fatal odds, holding other predictors fixed (OR `r decimal(vehicle_effect$OR, 3)`, 95% CI `r ci(vehicle_effect$Lower, vehicle_effect$Upper)`). The interval includes 1 and is consistent with small changes in either direction. To interpret year, compare actual years with all other predictors fixed. The model estimates `r round(100 * (year_effect$OR - 1))`% higher fatal odds in 2025 than 2017 (OR `r decimal(year_effect$OR, 3)`, 95% CI `r ci(year_effect$Lower, year_effect$Upper)`). At the same crash conditions, the 2016 indicator multiplies the fitted odds for 2016 by `r decimal(first_year_effect$OR, 2)` relative to the smooth trend at that year. The year terms enter these comparisons together.
+
+**Interaction.** Let $A$ indicate recorded alcohol involvement and $N$ indicate darkness. In daylight ($N=0$), the log-odds contrast for alcohol is $\hat\beta_A$. In darkness ($N=1$), it is $\hat\beta_A+\hat\beta_{AN}$. @tbl-interaction-contrasts shows the coefficient sums and their exponentiated values.
 
 ```{r}
-#| label: tbl-regression
-#| tbl-cap: "Complete coefficient summaries for the preferred additive and refined interaction models."
+#| label: tbl-interaction-contrasts
+#| tbl-cap: "Alcohol-by-lighting contrasts from the adjusted interaction model."
 
-terms_display <- bind_rows(
-  mutate(format_terms(main_terms), Model = "Additive", .before = 1),
-  mutate(format_terms(interaction_terms), Model = "Interaction", .before = 1)
+contrast_display <- bind_rows(interaction_results, night_without_alcohol, night_with_alcohol)
+contrast_labels <- c("Alcohol in daylight", "Alcohol in darkness", "Darkness/daylight alcohol ORs",
+              "Darkness with no recorded alcohol", "Darkness with recorded alcohol")
+knitr::kable(
+  data.frame(
+    Contrast = contrast_labels,
+    `Log calculation` = c(
+      decimal(interaction_results$LogOdds[1], 3),
+      paste0(decimal(interaction_results$LogOdds[1], 3), " − ",
+             decimal(abs(interaction_results$LogOdds[3]), 3)),
+      decimal(interaction_results$LogOdds[3], 3),
+      decimal(night_without_alcohol$LogOdds, 3),
+      paste0(decimal(night_without_alcohol$LogOdds, 3), " − ",
+             decimal(abs(interaction_results$LogOdds[3]), 3))
+    ),
+    `OR or ratio` = decimal(contrast_display$OR, 3),
+    `95% CI` = ci(contrast_display$Lower, contrast_display$Upper),
+    check.names = FALSE
+  ),
+  format = "pipe", row.names = FALSE, align = c("l", "r", "r", "r")
 )
-terms_display$Model[duplicated(terms_display$Model)] <- ""
-knitr::kable(terms_display, format = "pipe", row.names = FALSE, align = c("l", "l", rep("r", 4)))
 ```
 
-Estimates and intervals are on the exponentiated scale. Standard errors use the delta method on that scale and Wald tests use the log-odds scale, both with county-clustered covariance. The intercept represents baseline odds at zero vehicles, outside the observed range. The annual terms jointly describe year. The vehicle-count estimate was imprecise under county-clustered inference.
+Holding other predictors fixed, recorded alcohol was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher odds in darkness. The interaction term estimates the ratio of these alcohol ORs (darkness divided by daylight). Its point estimate suggests an alcohol OR about `r round(100 * (1 - evening_ratio$OR))`% smaller in darkness. The interval includes 1, so the direction of modification is uncertain. Looking at the same interaction from the lighting side, darkness was associated with `r round(100 * (night_without_alcohol$OR - 1))`% higher odds with no recorded alcohol and `r round(100 * (night_with_alcohol$OR - 1))`% higher odds when alcohol was recorded.
 
-For the likelihood ratio test, the full model adds only the Alcohol × Nighttime term. The null hypothesis sets its coefficient to zero. The alternative allows it to differ from zero. On the same records, $G^2 = 2(\ell_{\mathrm{full}} - \ell_{\mathrm{reduced}})$ was `r decimal(table_interaction_test$Statistic[2], 3)` (1 df, $p$ = `r p_text(table_interaction_test$P[2])`). The original linear specifications gave $p$ = `r p_text(table_interaction_test$P[1])`. The county-clustered Wald test gave $p$ = `r p_text(evening_ratio$P)`. We kept the additive model for the main estimates and used the full model to report the day–night comparison.
+The full model adds only the alcohol-by-nighttime term. The likelihood ratio test of $H_0:\beta_{AN}=0$ versus $H_A:\beta_{AN}\ne 0$ gave $G^2 = 2(\ell_{\mathrm{full}} - \ell_{\mathrm{reduced}}) = `r decimal(table_interaction_test$Statistic[2], 3)`$ (1 df, $p$ = `r p_text(table_interaction_test$P[2])`). We used the additive model for the overall adjusted comparisons and the interaction model for the lighting-specific estimates. See @tbl-regression for all fitted coefficients.
 
 {{< pagebreak >}}
 
@@ -990,6 +1035,36 @@ With a longer series and traffic exposure data, we would check how the associati
 \end{small}
 ```
 
+{{< pagebreak >}}
+
+## Full model summaries
+
+```{=latex}
+\begingroup
+\small
+\setlength{\tabcolsep}{4pt}
+```
+
+```{r}
+#| label: tbl-regression
+#| tbl-cap: "Coefficient summaries for the unadjusted, additive, and interaction models."
+
+terms_display <- bind_rows(
+  mutate(format_terms(unadjusted_terms), Model = "Unadjusted", .before = 1),
+  mutate(format_terms(main_terms), Model = "Additive", .before = 1),
+  mutate(format_terms(interaction_terms), Model = "Interaction", .before = 1)
+)
+terms_display$Model[duplicated(terms_display$Model)] <- ""
+knitr::kable(terms_display, format = "latex", booktabs = TRUE, linesep = "",
+             row.names = FALSE, align = c("l", "l", rep("r", 5)))
+```
+
+```{=latex}
+\endgroup
+```
+
+The table gives log-odds coefficients and their exponentiated values. The latter are odds ratios for comparisons and baseline odds for the intercept. The adjusted intercept evaluates the formula at zero vehicles, outside the data range. The approximate SE on the exponential scale multiplies the log-odds SE by the exponentiated estimate. Intervals exponentiate the endpoints of the log-odds intervals. The Wald $p$-values test one coefficient at a time on the log-odds scale.
+
 ```{r}
 #| label: export-member3
 #| include: false
@@ -1003,9 +1078,11 @@ if (isTRUE(params$export_outputs)) {
     functional_form = table_form,
     vehicle_count_forms = vehicle_aic,
     regression_results = bind_rows(
+      mutate(unadjusted_terms, Model = "Unadjusted", .before = 1),
       mutate(main_terms, Model = "Additive", .before = 1),
       mutate(interaction_terms, Model = "Interaction", .before = 1)
     ),
+    interaction_contrasts = contrast_display,
     alcohol_lighting_estimates = select(predictions, Lighting, Alcohol, Probability, Lower, Upper),
     alcohol_sensitivity = table_sensitivity,
     cross_validation_metrics = table_performance,
