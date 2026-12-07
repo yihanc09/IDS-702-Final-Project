@@ -910,8 +910,6 @@ knitr::kable(terms_display, format = "latex", booktabs = TRUE, linesep = "",
 
 @tbl-regression gives log-odds coefficients and their exponentiated values. The latter are odds ratios for comparisons and baseline odds for the intercept. The adjusted intercept evaluates the formula at zero vehicles, outside the data range. The approximate SE on the exponential scale multiplies the log-odds SE by the exponentiated estimate. Intervals exponentiate the endpoints of the log-odds intervals. The Wald $p$-values test one coefficient at a time on the log-odds scale.
 
-**Revision assistance.** OpenAI Codex (December 6, 2026) assisted with editing, the grouped model-fit check, and render verification.
-
 ```{r}
 #| label: export-member3
 #| include: false
