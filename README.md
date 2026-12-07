@@ -8,14 +8,15 @@ We looked at 51,741 recorded fatal and serious-injury crashes to help the NCDOT 
 
 ## What stood out
 
-- **Speeding and alcohol showed the clearest positive associations.** About 36 of every 100 severe crashes with speeding recorded were fatal, compared with 26 of every 100 without recorded speeding. In the preferred model, the adjusted odds ratios were 1.62 for speeding and 1.45 for alcohol involvement.
-- **The alcohol pattern appeared in daylight and darkness.** The observed fatal shares were 32.1% versus 23.4% in daylight and 37.5% versus 29.2% in darkness, comparing records with and without alcohol involvement. The same-sample likelihood ratio test gave $G^2(1)=1.479$ and $p=0.224$. We used the simpler additive model for the main estimates and reported the interaction model to answer the lighting question.
-- **2016 stood out in the time series.** Its observed fatal share was 35.8%. The preferred model keeps year numerical with a curved trend and a separate 2016 offset. A comparison of alternative vehicle-count forms supported retaining a linear count term.
-- **The model is more useful for describing associations than screening individual crashes.** Five-fold cross-validation yielded an ROC AUC of 0.590. At a 0.50 cutoff, the model identified 98 of the 14,195 fatal crashes.
+- **Speeding and alcohol were associated with higher fatal odds among severe crashes.** Holding the other model variables fixed, recorded speeding was associated with 62% higher fatal odds (OR 1.62), and recorded alcohol involvement with 45% higher fatal odds (OR 1.45).
+- **The alcohol association appeared in daylight and darkness.** The interaction model estimated 51% higher fatal odds in daylight and 42% higher odds in darkness when comparing severe crashes with versus without recorded alcohol involvement. The darkness-to-daylight ratio of those odds ratios was 0.94 (model-based 95% CI 0.85–1.04). The evidence for a difference by lighting was limited.
+- **The next corridor review can act on both findings.** Start with corridors where speeding recurs in severe crash reports and assess local conditions before selecting speed-management measures. Include both daytime and evening impaired-driving prevention.
 
 ## Explore the results
 
 ![Two sets of bars show a higher fatal share for crashes with recorded alcohol involvement in both daylight and darkness.](outputs/member3/alcohol_and_lighting.png)
+
+![Bars comparing observed fatal shares of 25.6% without recorded speeding and 36.1% with recorded speeding.](outputs/member3/speeding.png)
 
 ![Map of North Carolina showing the share of severe crashes that were fatal by county. Counties with fewer than 100 study records are gray.](outputs/member3/county_severity.png)
 
@@ -23,15 +24,15 @@ The statewide fatal share was 27.4%. The map uses the severe crashes retained in
 
 ![Yearly fatal shares from 2016 through 2025 with the fitted annual pattern. The observed share peaks in 2016.](outputs/member3/annual_severity.png)
 
-### Model results and validation
+### Model results and assessment
 
-![Forest plot of selected adjusted odds ratios and county-clustered 95% confidence intervals. Speeding has the largest positive association.](outputs/member3/adjusted_odds.png)
+![Forest plot of selected adjusted odds ratios and model-based 95% confidence intervals.](outputs/member3/adjusted_odds.png)
 
-![ROC curve for held-out predictions. The curve is close to the chance line, with an AUC of 0.590.](outputs/member3/roc_curve.png)
+The technical appendix checks the year and vehicle-count terms, compares observed with fitted severity, assesses influential crashes, and tests the sensitivity of the alcohol comparisons to year, county, and lighting choices. The confidence intervals and tests assume independence after conditioning on the included predictors.
 
-[Full regression results](outputs/member3/regression_results.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv) · [Cross-validation metrics](outputs/member3/cross_validation_metrics.csv) · [Calibration plot](outputs/member3/calibration.png)
+[Full regression results](outputs/member3/regression_results.csv) · [Interaction contrasts](outputs/member3/interaction_contrasts.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Functional form checks](outputs/member3/functional_form.csv) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv)
 
-The analysis covers crashes already classified as fatal or serious injury. The estimated associations describe severity within that group. Estimating overall crash risk, comparing risk per mile across counties, or evaluating a specific intervention would require other data.
+The analysis estimates associations among crashes already classified as fatal or serious injury. Estimating crash risk per mile or the effect of a specific intervention would require other data.
 
 ## Data and citation
 
@@ -45,7 +46,7 @@ We downloaded the data on November 4, 2026 and used the North Carolina records f
 | --- | --- | --- |
 | 1 | Data cleaning, analytical sample, and exploratory analysis | [Report contribution](docs/member1_report_contribution.md) · [Notebook](development/member1_data_eda.qmd) · [Outputs](outputs/member1/) |
 | 2 | Initial logistic models, interaction analysis, and inference | [Report contribution](docs/member2_report_contribution.md) · [Notebook](development/member2_modeling.qmd) · [Outputs](outputs/member2/) |
-| 3 | Model assessment, sensitivity checks, validation, and report integration | [Report contribution](docs/member3_report_contribution.md) · [Notebook](development/member3_assessment.qmd) · [Outputs](outputs/member3/) |
+| 3 | Model assessment, sensitivity checks, and report integration | [Report contribution](docs/member3_report_contribution.md) · [Notebook](development/member3_assessment.qmd) · [Outputs](outputs/member3/) |
 
 ## Reproduce the report and figures
 
@@ -54,7 +55,7 @@ Install R, Quarto, and a TeX distribution with XeLaTeX. From the R console, inst
 ```r
 install.packages(c(
   "knitr", "rmarkdown", "readr", "dplyr", "tidyr", "stringr",
-  "lubridate", "ggplot2", "scales", "sandwich", "maps"
+  "lubridate", "ggplot2", "scales", "maps"
 ))
 ```
 
