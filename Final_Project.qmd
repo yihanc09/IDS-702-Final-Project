@@ -690,8 +690,8 @@ Among severe crashes with the same other recorded conditions, alcohol involvemen
 #| label: fig-speeding
 #| fig-pos: H
 #| fig-cap: "Observed fatal shares among severe crashes with and without recorded speeding."
-#| fig-width: 5.8
-#| fig-height: 1.60
+#| fig-width: 5.15
+#| fig-height: 1.40
 
 fig_speeding
 ```
@@ -702,8 +702,8 @@ fig_speeding
 #| label: fig-county-map
 #| fig-pos: H
 #| fig-cap: "Share of recorded severe crashes that were fatal, by county, 2016–2025."
-#| fig-width: 6.8
-#| fig-height: 2.20
+#| fig-width: 6.85
+#| fig-height: 2.40
 
 fig_county_map
 ```
@@ -858,8 +858,6 @@ The analysis covers fatal and serious-injury crashes in the NCDOT records. Repor
 
 ::: {#refs}
 :::
-
-OpenAI Codex (December 6, 2026) assisted with prose revisions, R and Quarto edits, and rendering checks.
 
 ```{=latex}
 \end{small}
