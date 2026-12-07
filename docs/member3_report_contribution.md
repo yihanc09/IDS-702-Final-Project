@@ -25,6 +25,13 @@ I integrated Member 1's crash-level cleaning and exploratory analysis with Membe
 - The appendix states both inferential questions and explains the alcohol and speeding estimates alongside their model-based intervals. The discussion gives the range of plausible differences between the daylight and darkness alcohol odds ratios and obtains the standard errors for each lighting-specific comparison by changing the model's reference group. The coefficient table uses a crash-level bootstrap for standard errors on the exponential scale.
 - The interaction model assessment compares observed and fitted fatal shares across 40 groups defined by year, alcohol involvement, and lighting. This checks within-year fit for the groups used to answer the interaction question. [Grouped fit results](../outputs/member3/interaction_fit_by_year.csv)
 
+## Additional course methods
+
+- Added model-based fatal probabilities for a supported 2024 crash profile to the memo. The example holds vehicle count, speeding, and motorcycle involvement fixed while comparing recorded alcohol involvement within each lighting condition.
+- Compared the fatal shares of retained records, excluded dawn and dusk records, and excluded records with unknown or other lighting. The report explains what the small unknown or other group can establish about sample selection.
+- Checked predictor overlap with variance inflation factors in the additive model and reported the range and the largest value in the technical appendix.
+- Applied the Homework 6 Hosmer–Lemeshow test to the interaction model. The appendix reports evidence of lack of fit alongside observed-versus-fitted differences and the stability of the alcohol comparisons across specifications.
+
 ## Reproducibility
 
 The final report contains a two-page memo and five-page technical appendix, with analysis code hidden in the PDF. I regenerated the English-language tables and figures, checked the rendered report, and updated the README and Member 3 handoff to match the revision. [Final report](../Final_Project.pdf) · [Member 3 handoff](../development/member3_assessment.qmd) · [Render commands](../README.md#reproduce-the-report-and-figures)

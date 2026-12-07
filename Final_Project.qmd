@@ -147,6 +147,10 @@ n_original <- nrow(crashes_raw)
 n_twilight <- sum(crashes_clean$light_original %in% c("Dawn", "Dusk"))
 n_unknown_other <- sum(crashes_clean$light_original %in% c("Unknown", "Other"))
 n_other_excluded <- n_original - n_twilight - n_unknown_other - nrow(analysis_data)
+
+excluded_crashes <- anti_join(crashes_clean, analysis_data, by = "crash_id")
+excluded_twilight <- filter(excluded_crashes, light_original %in% c("Dawn", "Dusk"))
+excluded_unknown <- filter(excluded_crashes, light_original %in% c("Unknown", "Other"))
 ```
 
 ```{r}
@@ -333,6 +337,12 @@ vehicle_partial <- tibble(
   summarise(Crashes = n(), Partial = mean(Partial), Component = first(Component),
             .groups = "drop")
 vehicle_partial_display <- filter(vehicle_partial, Vehicles <= 5)
+
+# Check predictor overlap in the additive model and overall fit in the interaction model.
+additive_vif <- car::vif(final_model)
+interaction_fit_test <- ResourceSelection::hoslem.test(
+  model.response(model.frame(refined_interaction)), fitted(refined_interaction), g = 10
+)
 
 p_fitted <- fitted(final_model)
 raw_residual <- analysis_data$fatal - p_fitted
@@ -525,6 +535,16 @@ format_terms <- function(result) {
   )
 }
 evening_ratio <- interaction_results[3, ]
+
+# Use a crash profile observed in all four alcohol and lighting combinations.
+example_profile <- filter(analysis_data, year == 2024L, num_vehicles == 1L,
+                          speeding == 0L, motorcycle == 0L)
+stopifnot(nrow(distinct(example_profile, alcohol, nighttime)) == 4L)
+example_conditions <- add_terms(expand.grid(
+  alcohol = 0:1, nighttime = 0:1, year_centered = 8,
+  num_vehicles = 1, speeding = 0L, motorcycle = 0L
+))
+example_fatal_probability <- predict(refined_interaction, example_conditions, type = "response")
 unadjusted_terms <- coefficient_table(model1, bootstrap_coefficients$unadjusted)
 unadjusted <- unadjusted_terms[2, ]
 speeding_effect <- filter(main_terms, Contrast == "Speeding")
@@ -754,7 +774,9 @@ knitr::kable(
 
 ## Use the charts to guide corridor reviews
 
-Among severe crashes with the same other recorded conditions, alcohol involvement was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. The estimated association was stronger in daylight, but the data also support similar associations in the two settings. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects), consistent with the observed fatal shares (@fig-speeding).
+After adjustment, recorded alcohol was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. The data support similar associations in the two settings. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects; @fig-speeding).
+
+For one-vehicle severe crashes in 2024 with no recorded speeding or motorcycle involvement, the model estimated that `r percent(example_fatal_probability[2])` with recorded alcohol and `r percent(example_fatal_probability[1])` without it were fatal in daylight. In darkness, the corresponding estimates were `r percent(example_fatal_probability[4])` and `r percent(example_fatal_probability[3])`.
 
 ```{r}
 #| label: fig-speeding
@@ -766,7 +788,7 @@ Among severe crashes with the same other recorded conditions, alcohol involvemen
 fig_speeding
 ```
 
-@fig-county-map shows how the fatal share varied by county. Gray counties had fewer than 100 study records. Where a county stands out, review its crash counts and locations with local staff and check traffic volumes before prioritizing specific corridors.
+Use @fig-county-map to identify counties for a closer look. Gray counties had fewer than 100 study records. Check local crash counts, locations, and traffic volumes before prioritizing corridors.
 
 ```{r}
 #| label: fig-county-map
@@ -783,9 +805,7 @@ fig_county_map
 1. **Review speed-management options.** Ask district engineers to inspect corridors where speeding recurs in severe crash reports. Check posted and observed speeds, then consider speed feedback signs, changes to posted speeds, or design changes where field conditions support them.
 2. **Plan impaired-driving prevention for both lighting conditions.** Ask local safety partners to include daytime and evening outreach. Use recurring patterns in local crash reports to decide where and when to concentrate efforts.
 
-## How we made the comparison
-
-We used NCDOT crash records [@ncdot_crash_dataset] and logistic regression to account for recorded crash conditions and year. All comparisons are among fatal and serious-injury crashes. Estimating risk per trip or policy effects would require other data.
+**Methods and scope.** We used logistic regression on NCDOT records [@ncdot_crash_dataset] to compare fatal and serious-injury crashes, adjusting for crash conditions and year. Estimating risk per trip or policy effects would require other data.
 
 {{< pagebreak >}}
 
@@ -863,6 +883,8 @@ Holding other predictors fixed, recorded alcohol was associated with `r round(10
 
 The full model adds only the alcohol-by-nighttime term. The likelihood ratio test of $H_0:\beta_{AN}=0$ versus $H_A:\beta_{AN}\ne 0$ gave $G^2 = 2(\ell_{\mathrm{full}} - \ell_{\mathrm{reduced}}) = `r decimal(table_interaction_test$Statistic[2], 3)`$ (1 df, $p$ = `r p_text(table_interaction_test$P[2])`). The test gave limited evidence that the alcohol OR differs by lighting. We used the additive model for the overall adjusted comparisons and the interaction model to answer the lighting question directly. See @tbl-regression for all fitted coefficients.
 
+**Excluded crashes.** Fatal crashes made up `r percent(mean(analysis_data$fatal))` of the analytical sample and `r percent(mean(excluded_twilight$fatal))` of the `r number(nrow(excluded_twilight))` dawn and dusk records. Among the `r number(nrow(excluded_unknown))` excluded records with unknown or other lighting, `r number(sum(excluded_unknown$fatal))` (`r percent(mean(excluded_unknown$fatal))`) were fatal. This small group had a markedly higher fatal share. Its lighting is unresolved, so this comparison cannot show how including those records would change the alcohol-by-lighting estimate.
+
 {{< pagebreak >}}
 
 ## Assessment for inference
@@ -904,7 +926,7 @@ Crashes in the same county or time period may share road conditions, traffic pat
 
 We also tried a separate coefficient for each year and, in a separate analysis, counted dawn and dusk as daytime (`r number(nobs(twilight_model))` crashes). Across these checks, recorded alcohol involvement remained associated with higher estimated fatal odds in both lighting groups. Each confidence interval for the ratio of the alcohol ORs included 1 (@tbl-sensitivity).
 
-**Fit within alcohol and lighting groups.** We also compared fitted and observed fatal shares within each year, alcohol, and lighting group in the interaction model. The largest gap was `r decimal(100 * abs(largest_interaction_gap$Gap), 1)` percentage points in `r largest_interaction_gap$Year` (`r tolower(largest_interaction_gap$Lighting)`, alcohol `r tolower(largest_interaction_gap$Alcohol)`, `r number(largest_interaction_gap$Severe)` crashes). These group differences reflect both model fit and sampling variability.
+**Fit within alcohol and lighting groups.** We also compared fitted and observed fatal shares within each year, alcohol, and lighting group in the interaction model. The largest gap was `r decimal(100 * abs(largest_interaction_gap$Gap), 1)` percentage points in `r largest_interaction_gap$Year` (`r tolower(largest_interaction_gap$Lighting)`, alcohol `r tolower(largest_interaction_gap$Alcohol)`, `r number(largest_interaction_gap$Severe)` crashes). The Hosmer–Lemeshow test grouped crashes by fitted probability and compared observed with fitted fatal counts ($\chi^2$ = `r decimal(interaction_fit_test$statistic)`, `r interaction_fit_test$parameter` df, $p$ `r p_text(interaction_fit_test$p.value)`). It indicated a lack of overall fit. With this large sample, even modest gaps can produce a small $p$-value. The group gaps quantify where fit differs, and @tbl-sensitivity shows how the alcohol comparisons vary across specifications.
 
 ```{r}
 #| label: tbl-sensitivity
@@ -968,6 +990,8 @@ knitr::kable(terms_display, format = "latex", booktabs = TRUE, linesep = "",
 ```
 
 @tbl-regression gives log-odds coefficients and their exponentiated values. The latter are odds ratios for comparisons and baseline odds for the intercept. The adjusted intercept evaluates the formula at zero vehicles, outside the data range. To estimate the exponential-scale standard errors, we resampled whole crash records with replacement `r number(bootstrap_draws)` times, refit each model, and took the standard deviation of the exponentiated estimates. The bootstrap treats crashes as independent. The table's intervals and Wald $p$-values come from the fitted logistic models, with interval endpoints exponentiated.
+
+**Predictor overlap.** Variance inflation factors in the additive model ranged from `r decimal(min(additive_vif))` to `r decimal(max(additive_vif))`. The 2016 indicator had the largest value. The values suggest modest overlap among predictors, with the greatest overlap involving the year terms.
 
 ```{r}
 #| label: export-member3

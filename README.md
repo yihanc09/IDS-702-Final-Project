@@ -28,7 +28,7 @@ The statewide fatal share was 27.4%. The map uses the severe crashes retained in
 
 ![Forest plot of selected adjusted odds ratios and model-based 95% confidence intervals.](outputs/member3/adjusted_odds.png)
 
-The technical appendix compares alternative year terms, uses a partial residual plot to check vehicle count, compares observed with fitted severity, assesses influential crashes, and examines how the alcohol comparisons change with year, county, and lighting choices. The interaction model fit check also compares observed and fitted fatal shares within each year, lighting, and alcohol group. Model-based intervals and tests assume independence after conditioning on the included predictors. The report uses a crash-level bootstrap for exponential-scale standard errors and for the interval comparing 2025 with 2017.
+The technical appendix compares alternative year terms, uses a partial residual plot to check vehicle count, compares observed with fitted severity, assesses influential crashes, and examines how the alcohol comparisons change with year, county, and lighting choices. The interaction model fit check also compares observed and fitted fatal shares within each year, lighting, and alcohol group. Model-based intervals and tests assume independence after conditioning on the included predictors. The appendix also reports a Hosmer–Lemeshow fit check and variance inflation factors. The report uses a crash-level bootstrap for exponential-scale standard errors and for the interval comparing 2025 with 2017.
 
 [Full regression results](outputs/member3/regression_results.csv) · [Interaction contrasts](outputs/member3/interaction_contrasts.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Year-term comparisons](outputs/member3/functional_form.csv) · [Vehicle-count partial residual plot](outputs/member3/vehicle_partial_residuals.png) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv) · [Interaction model fit by year](outputs/member3/interaction_fit_by_year.csv)
 
@@ -55,7 +55,7 @@ Install R, Quarto, and a TeX distribution with XeLaTeX. From the R console, inst
 ```r
 install.packages(c(
   "knitr", "rmarkdown", "readr", "dplyr", "tidyr", "stringr",
-  "lubridate", "ggplot2", "scales", "maps"
+  "lubridate", "ggplot2", "scales", "maps", "car", "ResourceSelection"
 ))
 ```
 
