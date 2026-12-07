@@ -1,5 +1,4 @@
 Check,DF,Statistic,P
 Allow 2016 to depart from the trend,1,104.13737401751132,1.887637416929099e-24
 Allow a curved annual trend,1,7.7942943547532195,0.00524114755323665
-Allow a slope change after two vehicles,1,0.2149846925312886,0.642888193855951
 Allow a separate effect for every year,6,14.440899183849979,0.02508068643645824

@@ -251,11 +251,8 @@ stopifnot(
 interaction_cells <- with(analysis_data, table(alcohol, nighttime, fatal))
 stopifnot(all(interaction_cells > 0))
 
-# A hinge at two vehicles lets the one-to-two contrast differ from the
-# per-vehicle slope above two, without fitting individual sparse counts.
 add_terms <- function(data) {
   transform(data,
-    vehicles_above_two = pmax(num_vehicles - 2, 0),
     first_year = as.integer(year_centered == 0),
     year_curve = (year_centered - 4.5)^2 - 4.5^2
   )
@@ -292,7 +289,6 @@ interaction_comparison <- function(reduced, full, label) {
 
 first_year_model <- update(model3, . ~ . + first_year, data = analysis_data)
 curved_year_model <- update(first_year_model, . ~ . + year_curve)
-vehicle_model <- update(curved_year_model, . ~ . + vehicles_above_two)
 factor_year_model <- update(
   curved_year_model, . ~ . - year_centered - first_year - year_curve + factor(year)
 )
@@ -302,7 +298,6 @@ final_model <- update(refined_interaction, . ~ . - alcohol:nighttime)
 table_form <- rbind(
   comparison(model3, first_year_model, "Allow 2016 to depart from the trend"),
   comparison(first_year_model, curved_year_model, "Allow a curved annual trend"),
-  comparison(curved_year_model, vehicle_model, "Allow a slope change after two vehicles"),
   comparison(curved_year_model, factor_year_model, "Allow a separate effect for every year")
 )
 table_interaction_test <- rbind(
@@ -327,6 +322,17 @@ interaction_fit_by_year <- analysis_data |>
 largest_interaction_gap <- slice_max(interaction_fit_by_year, abs(Gap), n = 1, with_ties = FALSE)
 stopifnot(sum(interaction_fit_by_year$Severe) == nobs(refined_interaction),
           sum(interaction_fit_by_year$Fatal) == sum(analysis_data$fatal))
+
+# Use the same component-plus-residual values as car::crPlots in Homework 6.
+vehicle_partial <- tibble(
+  Vehicles = model.frame(final_model)$num_vehicles,
+  Partial = unname(residuals(final_model, type = "partial")[, "num_vehicles"]),
+  Component = unname(predict(final_model, type = "terms", terms = "num_vehicles")[, 1])
+) |>
+  group_by(Vehicles) |>
+  summarise(Crashes = n(), Partial = mean(Partial), Component = first(Component),
+            .groups = "drop")
+vehicle_partial_display <- filter(vehicle_partial, Vehicles <= 5)
 
 p_fitted <- fitted(final_model)
 raw_residual <- analysis_data$fatal - p_fitted
@@ -642,6 +648,14 @@ fig_forest <- ggplot(forest_data, aes(OR, Contrast)) +
   labs(x = "Adjusted odds ratio", y = NULL) +
   report_theme + theme(panel.grid.major.y = element_blank())
 
+fig_vehicle_partial <- ggplot(vehicle_partial_display, aes(Vehicles)) +
+  geom_line(aes(y = Component, color = "Fitted term"), linewidth = 0.65, linetype = 2) +
+  geom_point(aes(y = Partial, color = "Mean partial residual"), size = 2) +
+  scale_color_manual(values = c("Fitted term" = ochre, "Mean partial residual" = navy)) +
+  scale_x_continuous(breaks = 1:5) +
+  labs(x = "Vehicles involved", y = "Log-odds scale", color = NULL) +
+  report_theme
+
 fig_residuals <- fig_residuals + report_theme
 fig_influence <- fig_influence + report_theme
 ```
@@ -810,11 +824,9 @@ The full model adds only the alcohol-by-nighttime term. The likelihood ratio tes
 
 **Functional form.** The original interaction model assumed a straight-line year trend in log odds. In 2016, `r percent(mean(analysis_data$fatal[analysis_data$year == 2016]))` of severe crashes were fatal. Adding a 2016 indicator and then a quadratic trend improved the fit (@tbl-functional-form). Allowing a separate coefficient for each year improved fit further. We retained the compact trend for the main results and checked whether using year indicators changed the alcohol comparisons.
 
-One or two vehicles were involved in `r percent(mean(analysis_data$num_vehicles <= 2))` of crashes. Only `r number(sum(analysis_data$num_vehicles >= 5))` involved five or more. We allowed one slope from one to two vehicles and another above two. The likelihood ratio comparison showed little gain in fit, so we retained a single slope. Sparse high counts limit what this check can establish.
-
 ```{r}
 #| label: tbl-functional-form
-#| tbl-cap: "Likelihood ratio comparisons fit on the same crashes with the alcohol-by-lighting interaction."
+#| tbl-cap: "Likelihood ratio comparisons of year terms on the same crashes with the alcohol-by-lighting interaction."
 
 knitr::kable(transmute(table_form, Check, df = DF,
                        `Chi-square` = decimal(Statistic, 3), `p-value` = p_text(P)),
@@ -826,16 +838,18 @@ knitr::kable(transmute(table_form, Check, df = DF,
 ```{r}
 #| label: fig-diagnostic-plots
 #| fig-pos: H
-#| fig-cap: "Additive model assessment. Left, yearly observed and mean fitted fatal shares. Right, observed minus mean fitted share in groups of crashes with similar fitted probabilities."
+#| fig-cap: "Additive model assessment. Left, observed and fitted fatal shares by year. Right, vehicle-count partial residuals averaged at each count, with the fitted linear term."
 #| fig-width: 6.8
 #| fig-height: 2.20
 
 grid::grid.newpage()
 print(fig_year, vp = grid::viewport(x = 0.25, width = 0.49))
-print(fig_residuals, vp = grid::viewport(x = 0.75, width = 0.49))
+print(fig_vehicle_partial, vp = grid::viewport(x = 0.75, width = 0.49))
 ```
 
-**Observed versus fitted.** @fig-diagnostic-plots shows where the model overstates or understates the fatal share. Averaging the binary residuals within groups of similar fitted values makes systematic gaps easier to see. The largest group-level gap was `r decimal(100 * max(abs(binned_residuals$Residual)), 1)` percentage points. The annual fit overstates the observed share in 2023 and understates it in 2024 by about 1.2 percentage points each. This motivated the year-indicator sensitivity check.
+**Vehicle count.** We used the Homework 6 partial residual diagnostic to check whether a constant vehicle-count slope was reasonable. Because counts repeat, the right panel of @fig-diagnostic-plots shows the mean partial residual at each count from one to five. Only `r number(sum(vehicle_partial$Crashes[vehicle_partial$Vehicles > 5]))` crashes involved more than five vehicles. The means for one and two vehicles, which account for `r percent(mean(analysis_data$num_vehicles <= 2))` of crashes, lie close to the line. The four-vehicle mean falls below it. We retained a single slope as a summary for the common counts, with limited evidence about the shape at higher counts.
+
+**Observed versus fitted.** The year plot overstates the fatal share in 2023 and understates it in 2024 by about 1.2 percentage points each. This motivated the year-indicator sensitivity check. Across groups with similar fitted probabilities, the largest observed-versus-fitted gap was `r decimal(100 * max(abs(binned_residuals$Residual)), 1)` percentage points.
 
 {{< pagebreak >}}
 
@@ -951,10 +965,12 @@ if (isTRUE(params$export_outputs)) {
     adjusted_odds = fig_forest + labs(title = "Adjusted associations with a fatal outcome",
       subtitle = "Preferred model, with model-based 95% confidence intervals"),
     binned_residuals = fig_residuals + labs(title = "Binned residuals"),
-    influence = fig_influence + labs(title = "Leverage and influence in the preferred model")
+    influence = fig_influence + labs(title = "Leverage and influence in the preferred model"),
+    vehicle_partial_residuals = fig_vehicle_partial + labs(title = "Vehicle count and the log odds of a fatal crash",
+      subtitle = "Mean partial residuals for counts of one to five vehicles")
   )
-  heights <- c(3.2, 2.7, 3.4, 3.3, 3.3, 3.25, 3.3)
-  widths <- c(7.6, 6.4, 8.3, 7.6, 7.6, 7.6, 7.6)
+  heights <- c(3.2, 2.7, 3.4, 3.3, 3.3, 3.25, 3.3, 3.4)
+  widths <- c(7.6, 6.4, 8.3, 7.6, 7.6, 7.6, 7.6, 7.6)
   for (i in seq_along(figures)) {
     ggsave(file.path(output_path, paste0(names(figures)[i], ".png")), figures[[i]],
            width = widths[i], height = heights[i], dpi = 170, bg = "white")

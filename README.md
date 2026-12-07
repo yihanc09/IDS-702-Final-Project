@@ -28,9 +28,9 @@ The statewide fatal share was 27.4%. The map uses the severe crashes retained in
 
 ![Forest plot of selected adjusted odds ratios and model-based 95% confidence intervals.](outputs/member3/adjusted_odds.png)
 
-The technical appendix checks the year and vehicle-count terms, compares observed with fitted severity, assesses influential crashes, and examines how the alcohol comparisons change with year, county, and lighting choices. The interaction model fit check also compares observed and fitted fatal shares within each year, lighting, and alcohol group. The confidence intervals and tests assume independence after conditioning on the included predictors.
+The technical appendix compares alternative year terms, uses a partial residual plot to check vehicle count, compares observed with fitted severity, assesses influential crashes, and examines how the alcohol comparisons change with year, county, and lighting choices. The interaction model fit check also compares observed and fitted fatal shares within each year, lighting, and alcohol group. The confidence intervals and tests assume independence after conditioning on the included predictors.
 
-[Full regression results](outputs/member3/regression_results.csv) · [Interaction contrasts](outputs/member3/interaction_contrasts.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Functional form checks](outputs/member3/functional_form.csv) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv) · [Interaction model fit by year](outputs/member3/interaction_fit_by_year.csv)
+[Full regression results](outputs/member3/regression_results.csv) · [Interaction contrasts](outputs/member3/interaction_contrasts.csv) · [Interaction tests](outputs/member3/interaction_lrt.csv) · [Year-term comparisons](outputs/member3/functional_form.csv) · [Vehicle-count partial residual plot](outputs/member3/vehicle_partial_residuals.png) · [Sensitivity checks](outputs/member3/alcohol_sensitivity.csv) · [Interaction model fit by year](outputs/member3/interaction_fit_by_year.csv)
 
 The analysis estimates associations among crashes already classified as fatal or serious injury. Estimating crash risk per mile or the effect of a specific intervention would require other data.
 
