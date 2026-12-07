@@ -771,12 +771,11 @@ knitr::kable(
 )
 ```
 
-
 {{< pagebreak >}}
 
 ## Use the charts to guide corridor reviews
 
-After adjustment, recorded alcohol was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. The data support similar associations in the two settings. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects; @fig-speeding).
+After adjustment, recorded alcohol was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. We found insufficient evidence that the association between alcohol involvement and fatal outcomes differed between daylight and darkness. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects; @fig-speeding).
 
 For one-vehicle severe crashes in 2024 with no recorded speeding or motorcycle involvement, the model estimated that `r percent(example_fatal_probability[2])` with recorded alcohol and `r percent(example_fatal_probability[1])` without it were fatal in daylight. In darkness, the corresponding estimates were `r percent(example_fatal_probability[4])` and `r percent(example_fatal_probability[3])`.
 
@@ -804,8 +803,8 @@ fig_county_map
 
 ## Recommended actions
 
-1. **Review speed-management options.** Ask district engineers to inspect corridors where speeding recurs in severe crash reports. Check posted and observed speeds, then consider speed feedback signs, changes to posted speeds, or design changes where field conditions support them.
-2. **Plan impaired-driving prevention for both lighting conditions.** Ask local safety partners to include daytime and evening outreach. Use recurring patterns in local crash reports to decide where and when to concentrate efforts.
+1.  **Review speed-management options.** Ask district engineers to inspect corridors where speeding recurs in severe crash reports. Check posted and observed speeds, then consider speed feedback signs, changes to posted speeds, or design changes where field conditions support them.
+2.  **Plan impaired-driving prevention for both lighting conditions.** Ask local safety partners to include daytime and evening outreach. Use recurring patterns in local crash reports to decide where and when to concentrate efforts.
 
 **Methods and scope.** We used logistic regression on NCDOT records [@ncdot_crash_dataset] to compare fatal and serious-injury crashes, adjusting for crash conditions and year. Estimating risk per trip or policy effects would require other data.
 
@@ -828,7 +827,7 @@ knitr::kable(table_descriptive, format = "pipe", row.names = FALSE, align = c("l
 
 **Research questions.** Among recorded severe crashes, which conditions are associated with fatal odds after adjustment? Does the alcohol association differ by lighting?
 
-We modeled the log odds of fatal versus serious injury using binomial logistic regression. The unadjusted model used only recorded alcohol involvement. The adjusted models use the same crashes and include speeding, lighting, motorcycle involvement, vehicle count, and year. These factors may vary by alcohol involvement and relate to severity.
+We used binomial logistic regression to model fatal versus serious-injury outcomes. All 51,741 crashes entered the unadjusted model, with alcohol involvement as the sole predictor. Adjusted models also included speeding, lighting, motorcycle involvement, vehicle count, and year as potential confounders.
 
 In the additive model each additional vehicle has the same log-odds slope. With $t$ equal to year minus 2016, year enters as $t$, $(t-4.5)^2-4.5^2$, and a 2016 indicator. Centering the square at 4.5, the midpoint of 2016–2025, makes the linear coefficient the local slope at that midpoint. Subtracting $4.5^2$ sets the quadratic term to zero in 2016. The indicator lets 2016 depart from the fitted trend. The interaction model adds alcohol multiplied by nighttime.
 
