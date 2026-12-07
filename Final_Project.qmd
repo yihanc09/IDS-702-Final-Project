@@ -371,38 +371,43 @@ interaction_refit <- update(refined_interaction, data = analysis_data[-interacti
 interaction_change <- max(abs(coef(interaction_refit) - coef(refined_interaction)))
 county_count <- nlevels(droplevels(analysis_data$county))
 county_model <- update(refined_interaction, . ~ . + county)
-final_vcov <- vcov(final_model)
-interaction_vcov <- vcov(refined_interaction)
 ```
 
 ```{r}
 #| label: assessment-sensitivity
 #| include: false
 
-estimate_contrasts <- function(model, covariance, contrasts) {
-  estimate <- drop(contrasts %*% coef(model))
-  se <- sqrt(diag(contrasts %*% covariance %*% t(contrasts)))
+coefficient_rows <- function(model, terms = names(coef(model)), labels = terms) {
+  summary_rows <- coef(summary(model))[terms, , drop = FALSE]
+  estimate <- summary_rows[, "Estimate"]
+  se <- summary_rows[, "Std. Error"]
   data.frame(
-    Contrast = rownames(contrasts),
+    Contrast = labels,
     LogOdds = estimate,
     LogSE = se,
     OR = exp(estimate),
-    SE = exp(estimate) * se,
     Lower = exp(estimate - qnorm(0.975) * se),
     Upper = exp(estimate + qnorm(0.975) * se),
-    P = 2 * pnorm(-abs(estimate / se)),
+    P = summary_rows[, "Pr(>|z|)"],
     row.names = NULL
   )
 }
 
-alcohol_contrasts <- function(model, covariance) {
-  contrasts <- matrix(0, 3, length(coef(model)), dimnames = list(
-    c("Daytime alcohol", "Nighttime alcohol", "Nighttime / daytime OR"),
-    names(coef(model))
-  ))
-  contrasts[1:2, "alcohol"] <- 1
-  contrasts[2:3, "alcohol:nighttime"] <- 1
-  estimate_contrasts(model, covariance, contrasts)
+alcohol_contrasts <- function(model, darkness_reference_model) {
+  rbind(
+    coefficient_rows(model, "alcohol", "Daytime alcohol"),
+    coefficient_rows(darkness_reference_model, "alcohol", "Nighttime alcohol"),
+    coefficient_rows(model, "alcohol:nighttime", "Nighttime / daytime OR")
+  )
+}
+
+# Reverse a binary predictor to make its other level the reference.
+reverse_reference <- function(model, data, predictor) {
+  data[[predictor]] <- 1L - data[[predictor]]
+  refit <- update(model, data = data)
+  stopifnot(refit$converged, nobs(refit) == nobs(model),
+            isTRUE(all.equal(unname(fitted(refit)), unname(fitted(model)))))
+  refit
 }
 
 # Treat dawn and dusk as daytime to test one alternative definition.
@@ -421,15 +426,21 @@ stopifnot(all(vapply(
   logical(1)
 )))
 
+darkness_reference <- reverse_reference(refined_interaction, analysis_data, "nighttime")
+alcohol_reference <- reverse_reference(refined_interaction, analysis_data, "alcohol")
+interaction_results <- alcohol_contrasts(refined_interaction, darkness_reference)
+
 table_sensitivity <- rbind(
-  transform(alcohol_contrasts(refined_interaction, interaction_vcov),
-            Analysis = "Primary interaction model"),
-  transform(alcohol_contrasts(factor_year_model, vcov(factor_year_model)),
-            Analysis = "Year indicators"),
-  transform(alcohol_contrasts(county_model, vcov(county_model)),
-            Analysis = "County indicators"),
-  transform(alcohol_contrasts(twilight_model, vcov(twilight_model)),
-            Analysis = "Dawn and dusk as daytime")
+  transform(interaction_results, Analysis = "Primary interaction model"),
+  transform(alcohol_contrasts(factor_year_model,
+    reverse_reference(factor_year_model, analysis_data, "nighttime")),
+    Analysis = "Year indicators"),
+  transform(alcohol_contrasts(county_model,
+    reverse_reference(county_model, analysis_data, "nighttime")),
+    Analysis = "County indicators"),
+  transform(alcohol_contrasts(twilight_model,
+    reverse_reference(twilight_model, twilight_data, "nighttime")),
+    Analysis = "Dawn and dusk as daytime")
 )
 ```
 
@@ -456,21 +467,55 @@ term_labels <- c(
   "alcohol:nighttime" = "Alcohol × nighttime"
 )
 
-coefficient_table <- function(model, covariance, interaction = FALSE) {
+# Resample whole crash records. Counts of identical rows give the same fit as
+# repeating those rows and keep bootstrap refits small.
+bootstrap_models <- list(unadjusted = model1, additive = final_model,
+                         interaction = refined_interaction)
+pattern_data <- model.frame(refined_interaction)
+group_key <- do.call(paste, pattern_data)
+group <- match(group_key, unique(group_key))
+representative <- which(!duplicated(group))
+bootstrap_draws <- 1000L
+set.seed(702)
+
+bootstrap_weights <- replicate(bootstrap_draws, {
+  draw <- sample.int(nrow(pattern_data), nrow(pattern_data), replace = TRUE)
+  tabulate(group[draw], nbins = length(representative))
+})
+
+bootstrap_coefficients <- lapply(bootstrap_models, function(model) {
+  stopifnot(identical(rownames(model.frame(model)), rownames(pattern_data)))
+  design <- model.matrix(model)[representative, , drop = FALSE]
+  outcome <- model.response(model.frame(model))[representative]
+  vapply(seq_len(bootstrap_draws), function(draw) {
+    fit <- glm.fit(design, outcome, weights = bootstrap_weights[, draw],
+                   start = coef(model), family = model$family)
+    stopifnot(fit$converged, !fit$boundary, all(is.finite(fit$coefficients)))
+    fit$coefficients
+  }, coef(model))
+})
+
+coefficient_table <- function(model, draws, interaction = FALSE) {
   terms <- names(coef(model))
-  contrasts <- diag(length(terms))
-  colnames(contrasts) <- terms
-  rownames(contrasts) <- unname(term_labels[terms])
+  labels <- unname(term_labels[terms])
   if (interaction) {
-    rownames(contrasts)[terms == "alcohol"] <- "Alcohol during daytime"
-    rownames(contrasts)[terms == "nighttime"] <- "Nighttime without alcohol"
+    labels[terms == "alcohol"] <- "Alcohol during daytime"
+    labels[terms == "nighttime"] <- "Nighttime without alcohol"
   }
-  estimate_contrasts(model, covariance, contrasts)
+  result <- coefficient_rows(model, terms, labels)
+  result$SE <- apply(exp(draws[terms, , drop = FALSE]), 1, sd)
+  result
 }
 
-main_terms <- coefficient_table(final_model, final_vcov)
-interaction_terms <- coefficient_table(refined_interaction, interaction_vcov, TRUE)
-interaction_results <- alcohol_contrasts(refined_interaction, interaction_vcov)
+main_terms <- coefficient_table(final_model, bootstrap_coefficients$additive)
+interaction_terms <- coefficient_table(refined_interaction,
+  bootstrap_coefficients$interaction, interaction = TRUE)
+interaction_draws <- bootstrap_coefficients$interaction
+interaction_results$SE <- c(
+  sd(exp(interaction_draws["alcohol", ])),
+  sd(exp(interaction_draws["alcohol", ] + interaction_draws["alcohol:nighttime", ])),
+  sd(exp(interaction_draws["alcohol:nighttime", ]))
+)
 format_terms <- function(result) {
   data.frame(
     Term = result$Contrast, `Log est.` = decimal(result$LogOdds, 3),
@@ -480,7 +525,7 @@ format_terms <- function(result) {
   )
 }
 evening_ratio <- interaction_results[3, ]
-unadjusted_terms <- coefficient_table(model1, vcov(model1))
+unadjusted_terms <- coefficient_table(model1, bootstrap_coefficients$unadjusted)
 unadjusted <- unadjusted_terms[2, ]
 speeding_effect <- filter(main_terms, Contrast == "Speeding")
 alcohol_effect <- filter(main_terms, Contrast == "Alcohol involvement")
@@ -493,15 +538,15 @@ first_year_effect <- filter(main_terms, Contrast == "2016 indicator")
 year_examples <- add_terms(transform(analysis_data[rep(1L, 2), ], year_centered = c(1, 9)))
 year_design <- model.matrix(delete.response(terms(final_model)), year_examples)
 year_contrast <- year_design[2, , drop = FALSE] - year_design[1, , drop = FALSE]
-rownames(year_contrast) <- "2025 versus 2017"
-year_effect <- estimate_contrasts(final_model, final_vcov, year_contrast)
+year_bootstrap <- exp(drop(year_contrast %*% bootstrap_coefficients$additive))
+year_interval <- quantile(year_bootstrap, c(0.025, 0.975))
+year_effect <- data.frame(OR = exp(drop(year_contrast %*% coef(final_model))),
+                          Lower = year_interval[[1]], Upper = year_interval[[2]])
 
-# With alcohol present, the nighttime contrast adds the interaction coefficient.
-night_contrast <- matrix(0, 1, length(coef(refined_interaction)), dimnames = list(
-  "Nighttime versus daytime with alcohol", names(coef(refined_interaction))
-))
-night_contrast[1, c("nighttime", "alcohol:nighttime")] <- 1
-night_with_alcohol <- estimate_contrasts(refined_interaction, interaction_vcov, night_contrast)
+night_with_alcohol <- coefficient_rows(alcohol_reference, "nighttime",
+  "Nighttime versus daytime with alcohol")
+night_with_alcohol$SE <- sd(exp(interaction_draws["nighttime", ] +
+                                interaction_draws["alcohol:nighttime", ]))
 night_without_alcohol <- filter(interaction_terms, Contrast == "Nighttime without alcohol")
 
 model_list <- list("1. Unadjusted" = model1, "2. Initial additive" = model2,
@@ -783,9 +828,9 @@ fig_forest
 
 **Main associations.** Before adjustment, severe crashes with alcohol recorded had `r round(100 * (unadjusted$OR - 1))`% higher fatal odds than those without it (OR `r decimal(unadjusted$OR, 3)`, 95% CI `r ci(unadjusted$Lower, unadjusted$Upper)`). Holding the other predictors fixed, the preferred additive model estimated `r round(100 * (alcohol_effect$OR - 1))`% higher fatal odds with recorded alcohol involvement (95% CI for the OR `r ci(alcohol_effect$Lower, alcohol_effect$Upper)`) and `r round(100 * (speeding_effect$OR - 1))`% higher fatal odds with recorded speeding (95% CI `r ci(speeding_effect$Lower, speeding_effect$Upper)`). Relative to daylight, darkness was associated with `r round(100 * (nighttime_effect$OR - 1))`% higher fatal odds. Compared with crashes without a motorcycle, those involving a motorcycle had `r round(100 * (1 - motorcycle_effect$OR))`% lower fatal odds in this severe-crash sample.
 
-**Vehicle count and year.** Each additional vehicle was associated with roughly `r round(100 * (vehicle_effect$OR - 1))`% higher fatal odds, holding other predictors fixed (OR `r decimal(vehicle_effect$OR, 3)`, 95% CI `r ci(vehicle_effect$Lower, vehicle_effect$Upper)`). The estimated increase was small, and the interval assumes independent crash outcomes after adjustment. To interpret year, compare actual years with all other predictors fixed. The model estimates `r round(100 * (year_effect$OR - 1))`% higher fatal odds in 2025 than 2017 (OR `r decimal(year_effect$OR, 3)`, 95% CI `r ci(year_effect$Lower, year_effect$Upper)`). At the same crash conditions, the 2016 indicator multiplies the fitted odds for 2016 by `r decimal(first_year_effect$OR, 2)` relative to the smooth trend at that year. The 2025–2017 interval includes equal odds.
+**Vehicle count and year.** Each additional vehicle was associated with roughly `r round(100 * (vehicle_effect$OR - 1))`% higher fatal odds, holding other predictors fixed (OR `r decimal(vehicle_effect$OR, 3)`, 95% CI `r ci(vehicle_effect$Lower, vehicle_effect$Upper)`). The estimated increase was small, and the interval assumes independent crash outcomes after adjustment. To interpret year, compare actual years with all other predictors fixed. The model estimates `r round(100 * (year_effect$OR - 1))`% higher fatal odds in 2025 than 2017 (OR `r decimal(year_effect$OR, 3)`, 95% CI `r ci(year_effect$Lower, year_effect$Upper)`). At the same crash conditions, the 2016 indicator multiplies the fitted odds for 2016 by `r decimal(first_year_effect$OR, 2)` relative to the smooth trend at that year. The 2025–2017 interval uses bootstrap percentiles and includes equal odds.
 
-**Interaction.** Let $A$ indicate recorded alcohol involvement and $N$ indicate darkness. In daylight ($N=0$), the log-odds contrast for alcohol is $\hat\beta_A$. In darkness ($N=1$), it is $\hat\beta_A+\hat\beta_{AN}$. @tbl-interaction-contrasts shows the coefficient sums and their exponentiated values. For a sum, the standard error uses both coefficient variances and their covariance.
+**Interaction.** Let $A$ indicate recorded alcohol involvement and $N$ indicate darkness. In daylight ($N=0$), the log-odds contrast for alcohol is $\hat\beta_A$. In darkness ($N=1$), it is $\hat\beta_A+\hat\beta_{AN}$. @tbl-interaction-contrasts shows the coefficient sums and their exponentiated values. For the confidence intervals on the combined terms, we refit the same model after changing the reference group so each comparison appears directly as a coefficient.
 
 ```{r}
 #| label: tbl-interaction-contrasts
@@ -922,7 +967,7 @@ knitr::kable(terms_display, format = "latex", booktabs = TRUE, linesep = "",
 \endgroup
 ```
 
-@tbl-regression gives log-odds coefficients and their exponentiated values. The latter are odds ratios for comparisons and baseline odds for the intercept. The adjusted intercept evaluates the formula at zero vehicles, outside the data range. The approximate SE on the exponential scale multiplies the log-odds SE by the exponentiated estimate. Intervals exponentiate the endpoints of the log-odds intervals. The Wald $p$-values test one coefficient at a time on the log-odds scale.
+@tbl-regression gives log-odds coefficients and their exponentiated values. The latter are odds ratios for comparisons and baseline odds for the intercept. The adjusted intercept evaluates the formula at zero vehicles, outside the data range. To estimate the exponential-scale standard errors, we resampled whole crash records with replacement `r number(bootstrap_draws)` times, refit each model, and took the standard deviation of the exponentiated estimates. The bootstrap treats crashes as independent. The table's intervals and Wald $p$-values come from the fitted logistic models, with interval endpoints exponentiated.
 
 ```{r}
 #| label: export-member3

@@ -22,7 +22,7 @@ I integrated Member 1's crash-level cleaning and exploratory analysis with Membe
 ## Final review
 
 - The vehicle-count check uses the Homework 6 partial residual diagnostic. It compares the fitted linear term with mean partial residuals at each commonly observed count. [Vehicle-count partial residual plot](../outputs/member3/vehicle_partial_residuals.png)
-- The appendix states both inferential questions and explains the alcohol and speeding estimates alongside their model-based intervals. The discussion gives the range of plausible differences between the daylight and darkness alcohol odds ratios and explains why their comparison uses the covariance of coefficients.
+- The appendix states both inferential questions and explains the alcohol and speeding estimates alongside their model-based intervals. The discussion gives the range of plausible differences between the daylight and darkness alcohol odds ratios and obtains the standard errors for each lighting-specific comparison by changing the model's reference group. The coefficient table uses a crash-level bootstrap for standard errors on the exponential scale.
 - The interaction model assessment compares observed and fitted fatal shares across 40 groups defined by year, alcohol involvement, and lighting. This checks within-year fit for the groups used to answer the interaction question. [Grouped fit results](../outputs/member3/interaction_fit_by_year.csv)
 
 ## Reproducibility
