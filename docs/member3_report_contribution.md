@@ -32,6 +32,8 @@ I integrated Member 1's crash-level cleaning and exploratory analysis with Membe
 - Checked predictor overlap with variance inflation factors in the additive model and reported the range and the largest value in the technical appendix.
 - Applied the Homework 6 Hosmer–Lemeshow test to the interaction model. The appendix reports evidence of lack of fit alongside observed-versus-fitted differences and the stability of the alcohol comparisons across specifications.
 
+- Added the instructor's name below the author line on the first page.
+
 ## Reproducibility
 
 The final report contains a two-page memo and five-page technical appendix, with analysis code hidden in the PDF. I regenerated the English-language tables and figures, checked the rendered report, and updated the README and Member 3 handoff to match the revision. [Final report](../Final_Project.pdf) · [Member 3 handoff](../development/member3_assessment.qmd) · [Render commands](../README.md#reproduce-the-report-and-figures)

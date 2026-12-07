@@ -1,6 +1,8 @@
 ---
 title: "Where, When, & Why We Crash: Exploring Factors Associated with Severe Traffic Crashes in North Carolina (2016–2025)"
-subtitle: "Yihan Chen, Ciera Simon, and Yihan Wang · IDS 702"
+subtitle: |
+  Yihan Chen, Ciera Simon, and Yihan Wang · IDS 702\
+  Instructor: Prof. Andrea Lane
 format:
   pdf:
     documentclass: article
@@ -726,7 +728,7 @@ fig_influence <- fig_influence + report_theme
 ```
 
 ```{=latex}
-\vspace*{-1.45cm}
+\vspace*{-2.05cm}
 ```
 
 # Data science memo
