@@ -9,17 +9,14 @@ execute:
 
 # Model handoff
 
-This document starts from the cleaned crash records and reconstructs the three models from Member 2. The final report repeats the assessment code after rebuilding the analytical sample from the original crash file.
+This document starts from the cleaned crash records and reconstructs the three models from Member 2. The final report rebuilds the analytical sample from the original crash file and contains the code for all reported assessment results.
 
 ```{r}
 #| label: assessment-handoff
 #| include: false
 
-library(ggplot2)
-library(sandwich)
 processed <- if (dir.exists("../data/processed")) "../data/processed" else "data/processed"
 analysis_data <- readRDS(file.path(processed, "analysis_data.rds"))
-crashes_clean <- readRDS(file.path(processed, "crashes_clean.rds"))
 
 model1 <- glm(fatal ~ alcohol, data = analysis_data, family = binomial())
 model2 <- glm(
@@ -28,7 +25,7 @@ model2 <- glm(
 )
 model3 <- update(model2, . ~ . + alcohol:nighttime)
 
-handoff <- readRDS(file.path(processed, "../../outputs/member2/fitted_models.rds"))
+handoff <- readRDS(file.path(processed, "..", "..", "outputs", "member2", "fitted_models.rds"))
 stopifnot(length(handoff) == 3L)
 for (i in seq_along(handoff)) {
   refitted <- list(model1, model2, model3)[[i]]
@@ -36,318 +33,12 @@ for (i in seq_along(handoff)) {
 }
 ```
 
-```{r}
-#| label: assessment-assumptions
-#| include: false
+# Final report assessment
 
-stopifnot(
-  !anyDuplicated(analysis_data$crash_id),
-  setequal(analysis_data$fatal, 0:1),
-  all(vapply(list(model1, model2, model3), function(model) {
-    model$converged && !model$boundary &&
-      all(is.finite(coef(model))) &&
-      identical(rownames(model.frame(model)), rownames(model.frame(model3)))
-  }, logical(1)))
-)
+The handoff check above verifies that Member 2's unadjusted, adjusted additive, and interaction coefficients can be reproduced from the prepared data. The analysis that appears in the report starts from the raw crash records. Its model and diagnostic code is in [Final_Project.qmd](../Final_Project.qmd).
 
-vehicle_cells <- with(analysis_data, table(num_vehicles, fatal))
-interaction_cells <- with(analysis_data, table(alcohol, nighttime, fatal))
-stopifnot(all(interaction_cells > 0))
+- Functional-form comparisons check the vehicle-count slope and annual pattern on the same set of crashes. See the [likelihood ratio comparisons](../outputs/member3/functional_form.csv).
+- Grouped residuals and observed versus fitted annual shares show where the fitted model misses observed severity. Dropping the most influential crash in each fitted model checks the sensitivity of coefficients to an individual record. See the [residual plot](../outputs/member3/binned_residuals.png), [annual trend](../outputs/member3/annual_severity.png), and [influence plot](../outputs/member3/influence.png).
+- The interaction analysis compares the alcohol odds ratios in daylight and darkness using log-odds contrasts. Sensitivity analyses vary the year specification, account for county baseline differences, and try a broader daytime definition. See the [interaction contrasts](../outputs/member3/interaction_contrasts.csv) and [sensitivity results](../outputs/member3/alcohol_sensitivity.csv).
 
-# A hinge at two vehicles lets the one-to-two contrast differ from the
-# per-vehicle slope above two, without fitting individual sparse counts.
-add_terms <- function(data) {
-  transform(data,
-    vehicles_above_two = pmax(num_vehicles - 2, 0),
-    first_year = as.integer(year_centered == 0),
-    year_curve = (year_centered - 4.5)^2 - 4.5^2
-  )
-}
-analysis_data <- add_terms(analysis_data)
-
-comparison <- function(reduced, full, label) {
-  stopifnot(nobs(reduced) == nobs(full),
-            identical(rownames(model.frame(reduced)), rownames(model.frame(full))))
-  test <- anova(reduced, full, test = "LRT")
-  data.frame(Check = label, DF = test$Df[2], Statistic = test$Deviance[2],
-             P = test[2, "Pr(>Chi)"])
-}
-
-# A valid interaction comparison changes exactly one term on the same data.
-interaction_comparison <- function(reduced, full, label) {
-  reduced_terms <- attr(terms(reduced), "term.labels")
-  full_terms <- attr(terms(full), "term.labels")
-  reduced_frame <- model.frame(reduced)
-  full_frame <- model.frame(full)
-  stopifnot(
-    all(reduced_terms %in% full_terms),
-    identical(setdiff(full_terms, reduced_terms), "alcohol:nighttime"),
-    all(vapply(names(reduced_frame), function(column) {
-      identical(reduced_frame[[column]], full_frame[[column]])
-    }, logical(1)))
-  )
-  result <- comparison(reduced, full, label)
-  stopifnot(result$DF == 1, isTRUE(all.equal(
-    result$Statistic, 2 * as.numeric(logLik(full) - logLik(reduced))
-  )))
-  result
-}
-
-first_year_model <- update(model3, . ~ . + first_year, data = analysis_data)
-curved_year_model <- update(first_year_model, . ~ . + year_curve)
-vehicle_model <- update(curved_year_model, . ~ . + vehicles_above_two)
-factor_year_model <- update(
-  curved_year_model, . ~ . - year_centered - first_year - year_curve + factor(year)
-)
-vehicle_group_model <- update(
-  curved_year_model, . ~ . - num_vehicles + factor(pmin(num_vehicles, 5))
-)
-stopifnot(identical(rownames(model.frame(curved_year_model)),
-                    rownames(model.frame(vehicle_group_model))))
-vehicle_aic <- data.frame(
-  Form = c("Linear count", "Hinge at two", "Groups of 1, 2, 3, 4 and 5+"),
-  AIC = c(AIC(curved_year_model), AIC(vehicle_model), AIC(vehicle_group_model))
-)
-refined_interaction <- curved_year_model
-final_model <- update(refined_interaction, . ~ . - alcohol:nighttime)
-
-table_form <- rbind(
-  comparison(model3, first_year_model, "Allow a separate 2016 offset"),
-  comparison(first_year_model, curved_year_model, "Allow a curved annual trend"),
-  comparison(curved_year_model, vehicle_model, "Allow a slope change after two vehicles"),
-  comparison(curved_year_model, factor_year_model, "Allow a separate effect for every year")
-)
-table_interaction_test <- rbind(
-  interaction_comparison(model2, model3, "Original linear models"),
-  interaction_comparison(final_model, refined_interaction, "Refined models")
-)
-```
-
-# Initial checks
-
-The outcome is binary and the three original models use the same records. The alcohol-by-lighting groups contain both outcomes. Counts at the upper end of the vehicle range are sparse, so the functional-form check uses a slope change after two vehicles.
-
-```{r}
-#| label: assessment-form-output
-
-vehicle_support <- data.frame(
-  `Vehicles involved` = rownames(vehicle_cells),
-  `Serious injury` = as.integer(vehicle_cells[, "0"]),
-  Fatal = as.integer(vehicle_cells[, "1"]),
-  check.names = FALSE
-)
-knitr::kable(vehicle_support, caption = "Outcome counts at each vehicle count.")
-knitr::kable(table_form, digits = 3)
-knitr::kable(vehicle_aic, digits = 1, caption = "Same-sample AIC by vehicle-count form.")
-knitr::kable(table_interaction_test, digits = 3)
-```
-
-# Residuals, influence, and dependence
-
-```{r}
-#| label: assessment-diagnostics
-#| include: false
-
-stopifnot(final_model$converged, !final_model$boundary,
-          !anyNA(analysis_data$county), !anyNA(analysis_data$crash_date))
-
-p_fitted <- fitted(final_model)
-raw_residual <- analysis_data$fatal - p_fitted
-pearson <- residuals(final_model, type = "pearson")
-deviance_residual <- residuals(final_model, type = "deviance")
-leverage <- hatvalues(final_model)
-cook <- cooks.distance(final_model)
-
-# Form roughly equal-sized probability bins, keeping tied scores together.
-probability_bins <- unique(quantile(p_fitted, seq(0, 1, length.out = 16)))
-residual_bins <- split(seq_along(p_fitted), cut(p_fitted, probability_bins, include.lowest = TRUE))
-binned_residuals <- do.call(rbind, lapply(residual_bins, function(i) {
-  data.frame(Predicted = mean(p_fitted[i]), Residual = mean(raw_residual[i]),
-             Bound = 1.96 * sqrt(sum(p_fitted[i] * (1 - p_fitted[i]))) / length(i))
-}))
-fig_residuals <- ggplot(binned_residuals, aes(Predicted, Residual)) +
-  geom_hline(yintercept = 0, color = "grey50") +
-  geom_line(aes(y = Bound), linetype = 2, color = "grey50") +
-  geom_line(aes(y = -Bound), linetype = 2, color = "grey50") +
-  geom_point(color = "#22577a", size = 2) +
-  labs(x = "Mean fitted fatal probability", y = "Observed minus fitted") +
-  theme_minimal()
-
-top_cook <- which.max(cook)
-influence_refit <- update(final_model, data = analysis_data[-top_cook, ])
-influence_change <- max(abs(coef(influence_refit) - coef(final_model)))
-diagnostic_points <- data.frame(Leverage = leverage, Cook = cook, Pearson = pearson)
-fig_influence <- ggplot(diagnostic_points, aes(Leverage, Cook, color = abs(Pearson))) +
-  geom_point(alpha = 0.4, size = 1) +
-  scale_x_log10() +
-  scale_y_log10() +
-  scale_color_gradient(low = "#22577a", high = "#a43f28") +
-  labs(x = "Leverage", y = "Cook's distance", color = "|Pearson residual|") +
-  theme_minimal()
-
-# Check collinearity among the actual columns of the fitted design matrix.
-design_vif <- function(model) {
-  design <- model.matrix(model)[, -1, drop = FALSE]
-  setNames(diag(solve(cor(design))), colnames(design))
-}
-vif_initial <- design_vif(model3)
-vif_final <- design_vif(final_model)
-
-month <- format(analysis_data$crash_date, "%Y-%m")
-monthly_residuals <- tapply(raw_residual, month, mean)
-month_lag <- cor(head(monthly_residuals, -1), tail(monthly_residuals, -1))
-county_count <- length(unique(analysis_data$county))
-county_vcov <- function(model, data) {
-  stopifnot(nobs(model) == nrow(data))
-  vcovCL(model, cluster = data$county, type = "HC1")
-}
-final_vcov <- county_vcov(final_model, analysis_data)
-interaction_vcov <- county_vcov(refined_interaction, analysis_data)
-```
-
-The dashed lines in the binned residual plot give approximate pointwise bounds under independent Bernoulli outcomes. They are a visual reference based on the fitted probabilities. The influence plot shows how large residuals and high leverage can combine to affect the fit.
-
-```{r}
-#| label: assessment-diagnostic-output
-
-fig_residuals
-fig_influence
-knitr::kable(data.frame(
-  Check = c("Counties", "Lag-one correlation of monthly mean residuals",
-            "Maximum final design VIF", "Maximum absolute Pearson residual",
-            "Maximum absolute deviance residual", "Maximum leverage", "Maximum Cook's distance",
-            "Largest log-odds coefficient change after dropping the most influential row"),
-  Value = c(county_count, month_lag, max(vif_final), max(abs(pearson)),
-            max(abs(deviance_residual)), max(leverage), max(cook), influence_change)
-), digits = 4)
-```
-
-# Sensitivity analyses
-
-```{r}
-#| label: assessment-sensitivity
-#| include: false
-
-estimate_contrasts <- function(model, covariance, contrasts) {
-  estimate <- drop(contrasts %*% coef(model))
-  se <- sqrt(diag(contrasts %*% covariance %*% t(contrasts)))
-  data.frame(
-    Contrast = rownames(contrasts),
-    OR = exp(estimate),
-    SE = exp(estimate) * se,
-    Lower = exp(estimate - qnorm(0.975) * se),
-    Upper = exp(estimate + qnorm(0.975) * se),
-    P = 2 * pnorm(-abs(estimate / se)),
-    row.names = NULL
-  )
-}
-
-alcohol_contrasts <- function(model, covariance) {
-  contrasts <- matrix(0, 3, length(coef(model)), dimnames = list(
-    c("Daytime alcohol", "Nighttime alcohol", "Nighttime / daytime OR"),
-    names(coef(model))
-  ))
-  contrasts[1:2, "alcohol"] <- 1
-  contrasts[2:3, "alcohol:nighttime"] <- 1
-  estimate_contrasts(model, covariance, contrasts)
-}
-
-# Treat dawn and dusk as daytime to test one alternative definition.
-twilight_data <- crashes_clean
-is_twilight <- twilight_data$light_original %in% c("Dawn", "Dusk")
-twilight_data$nighttime[is_twilight] <- 0L
-required <- all.vars(formula(model3))
-twilight_data <- add_terms(twilight_data[complete.cases(twilight_data[required]), ])
-twilight_model <- update(refined_interaction, data = twilight_data)
-stopifnot(twilight_model$converged, nobs(twilight_model) > nobs(refined_interaction))
-
-table_sensitivity <- rbind(
-  transform(alcohol_contrasts(refined_interaction, vcov(refined_interaction)),
-            Analysis = "Primary sample, model-based SEs"),
-  transform(alcohol_contrasts(refined_interaction, interaction_vcov),
-            Analysis = "Primary sample, county-clustered SEs"),
-  transform(alcohol_contrasts(twilight_model, county_vcov(twilight_model, twilight_data)),
-            Analysis = "Dawn/dusk as daytime, county-clustered SEs")
-)
-```
-
-The county sandwich covariance allows dependence among crashes recorded in the same county and assumes independence across counties. It cannot account for common shocks across counties. The lighting sensitivity analysis adds dawn and dusk to the daytime group and keeps unknown and other lighting out of the analysis.
-
-```{r}
-#| label: assessment-sensitivity-output
-
-knitr::kable(table_sensitivity[c("Analysis", "Contrast", "OR", "Lower", "Upper", "P")],
-             digits = 3)
-```
-
-# Internal predictive validation
-
-```{r}
-#| label: assessment-performance
-#| include: false
-
-set.seed(702)
-observed <- analysis_data$fatal
-fold <- integer(length(observed))
-for (outcome in 0:1) {
-  rows <- which(observed == outcome)
-  fold[rows] <- sample(rep_len(1:5, length(rows)))
-}
-predicted <- rep(NA_real_, length(observed))
-baseline <- rep(NA_integer_, length(observed))
-for (k in 1:5) {
-  test_rows <- fold == k
-  training <- analysis_data[!test_rows, ]
-  fit <- update(final_model, data = training)
-  stopifnot(fit$converged)
-  predicted[test_rows] <- predict(fit, newdata = analysis_data[test_rows, ], type = "response")
-  baseline[test_rows] <- as.integer(mean(training$fatal) > 0.5)
-}
-stopifnot(all(is.finite(predicted)))
-
-confusion <- table(
-  Actual = factor(observed, levels = 0:1, labels = c("Serious injury", "Fatal")),
-  Predicted = factor(predicted >= 0.5, levels = c(FALSE, TRUE),
-                     labels = c("Serious injury", "Fatal"))
-)
-tn <- confusion[1, 1]
-fp <- confusion[1, 2]
-fn <- confusion[2, 1]
-tp <- confusion[2, 2]
-fatal_n <- sum(observed == 1)
-injury_n <- sum(observed == 0)
-auc <- (sum(rank(predicted)[observed == 1]) - fatal_n * (fatal_n + 1) / 2) /
-  (fatal_n * injury_n)
-table_performance <- data.frame(
-  Metric = c("Accuracy", "Training-majority accuracy", "Sensitivity", "Specificity",
-             "Precision", "F1", "ROC AUC", "Brier score"),
-  Value = c((tn + tp) / length(observed), mean(baseline == observed),
-            tp / (tp + fn), tn / (tn + fp),
-            if (tp + fp > 0) tp / (tp + fp) else NA_real_,
-            2 * tp / (2 * tp + fp + fn), auc, mean((observed - predicted)^2))
-)
-
-cv_breaks <- unique(quantile(predicted, seq(0, 1, length.out = 11)))
-cv_bins <- cut(predicted, cv_breaks, include.lowest = TRUE)
-calibration <- aggregate(cbind(Predicted = predicted, Observed = observed),
-                         list(Bin = cv_bins), mean)
-fig_calibration <- ggplot(calibration, aes(Predicted, Observed)) +
-  geom_abline(intercept = 0, slope = 1, linetype = 2, color = "grey50") +
-  geom_line(color = "#22577a") +
-  geom_point(color = "#22577a", size = 2) +
-  coord_equal(xlim = range(calibration[-1]), ylim = range(calibration[-1])) +
-  scale_x_continuous(labels = scales::label_percent()) +
-  scale_y_continuous(labels = scales::label_percent()) +
-  labs(x = "Mean predicted fatal probability", y = "Observed fatal proportion") +
-  theme_minimal()
-```
-
-The preferred additive model was refit on four of five outcome-stratified folds and used to predict the held-out fold. Classification uses a 0.50 cutoff. The model form was chosen using the full sample before cross-validation. This check estimates performance within the dataset and may be optimistic for new years or regions.
-
-```{r}
-#| label: assessment-performance-output
-
-knitr::kable(as.matrix(confusion), caption = "Held-out classification counts at 0.50.")
-knitr::kable(table_performance, digits = 3)
-fig_calibration
-```
+The reported confidence intervals and tests assume that crash outcomes are independent after conditioning on the model predictors. County indicators address differences in baseline severity across counties. Dependence can still remain among crashes in the same place or period.
