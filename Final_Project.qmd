@@ -596,7 +596,25 @@ report_theme <- theme_minimal(base_size = 11) +
 
 speeding_summary <- analysis_data |>
   group_by(speeding) |>
-  summarise(Severe = n(), Fatal = sum(fatal), Share = mean(fatal), .groups = "drop")
+  summarise(Severe = n(), Fatal = sum(fatal), Share = mean(fatal), .groups = "drop") |>
+  mutate(Speeding = factor(speeding, 0:1, c("Speeding not recorded", "Speeding recorded")))
+
+fatal_share_axis <- function() {
+  scale_y_continuous(
+    labels = scales::label_percent(), breaks = seq(0, .4, .1), limits = c(0, .42),
+    expand = expansion(mult = c(0, .04))
+  )
+}
+
+fig_speeding <- ggplot(speeding_summary, aes(Speeding, Share, fill = Speeding)) +
+  geom_col(width = 0.52, show.legend = FALSE) +
+  geom_text(aes(label = percent(Share)), vjust = -0.45, color = navy,
+            fontface = "bold", size = 3.2) +
+  scale_fill_manual(values = c("#6583A1", teal)) +
+  fatal_share_axis() +
+  labs(x = NULL, y = "Share fatal") +
+  report_theme +
+  theme(panel.grid.major.x = element_blank(), axis.title.y = element_text(size = 9))
 
 lighting_counts <- analysis_data |>
   group_by(alcohol, nighttime) |>
@@ -605,21 +623,16 @@ lighting_counts <- analysis_data |>
     Alcohol = factor(alcohol, 0:1, c("Alcohol not recorded", "Alcohol recorded")),
     Lighting = factor(nighttime, 0:1, c("Daylight", "Darkness"))
   )
-lighting_share <- function(alcohol_recorded, dark) {
-  lighting_counts$Share[lighting_counts$alcohol == alcohol_recorded &
-                          lighting_counts$nighttime == dark]
-}
-
 fig_lighting_bars <- ggplot(lighting_counts, aes(Alcohol, Share, fill = Alcohol)) +
   geom_col(width = 0.60, show.legend = FALSE) +
   geom_text(aes(label = percent(Share)), vjust = -0.55, color = navy, fontface = "bold") +
   facet_wrap(~Lighting) +
   scale_fill_manual(values = c("#6583A1", teal)) +
-  scale_y_continuous(labels = scales::label_percent(), breaks = seq(0, 0.4, 0.1),
-                     expand = expansion(mult = c(0, 0.12))) +
-  labs(x = NULL, y = "Share of severe crashes that were fatal") +
+  fatal_share_axis() +
+  labs(x = NULL, y = "Share fatal") +
   report_theme +
-  theme(panel.grid.major.x = element_blank(), panel.spacing = grid::unit(1.1, "lines"))
+  theme(panel.grid.major.x = element_blank(), panel.spacing = grid::unit(1.1, "lines"),
+        axis.title.y = element_text(size = 9), axis.text.x = element_text(size = 8.5))
 
 county_summary <- analysis_data |>
   group_by(County = as.character(county)) |>
@@ -627,7 +640,7 @@ county_summary <- analysis_data |>
   mutate(
     Key = tolower(County),
     Band = cut(Share, c(0, .20, .25, .30, .35, 1), right = FALSE, include.lowest = TRUE,
-               labels = c("Under 20%", "20–<25%", "25–<30%", "30–<35%", "35% or more")),
+               labels = c("Under 20%", "20 to <25%", "25 to <30%", "30 to <35%", "35% or more")),
     Band = factor(if_else(Severe < 100, "Fewer than 100 crashes", as.character(Band)),
                   levels = c(levels(Band), "Fewer than 100 crashes"))
   )
@@ -726,62 +739,87 @@ fig_residuals <- fig_residuals + report_theme
 fig_influence <- fig_influence + report_theme
 ```
 
+```{=latex}
+\vspace*{-1.45cm}
+```
+
 # Data science memo
 
-This memo is for the NCDOT Traffic Safety Unit program manager who oversees corridor reviews. We assume the manager works with crash summaries and may have little formal statistics training.
+Prepared for the NCDOT Traffic Safety Unit program manager responsible for corridor reviews.
 
 ## Executive summary
 
-For the next corridor review, we would start with speeding and alcohol in daylight and after dark. In the `r number(nrow(analysis_data))` severe crashes we studied, roughly `r round(100 * mean(analysis_data$fatal))` out of 100 were fatal. Speeding and recorded alcohol involvement stood out. Both were linked to a greater chance that a severe crash ended in death, even after we accounted for differences in the crash records such as lighting, vehicle count, and year.
+For the next NCDOT corridor review, we used logistic regression to study `r number(nrow(analysis_data))` fatal and serious-injury crashes in North Carolina from 2016 through 2025. Recorded speeding and alcohol involvement were associated with higher odds of a fatal outcome after accounting for other crash conditions. The alcohol association was evident in daylight and darkness, with limited evidence that it differed by lighting.
 
-After dark, `r percent(lighting_share(1, 1))` of severe crashes with alcohol recorded were fatal, compared with `r percent(lighting_share(0, 1))` when alcohol was not recorded. We saw the same pattern in daylight. Crashes after dark had a higher fatal share overall, but the evidence was too weak to conclude that the alcohol link itself was stronger after dark. We would look for repeated problems in both settings when reviewing corridors.
+Review corridors with repeated speeding-related severe crashes for possible speed-management measures. Ask local partners to include daytime and evening impaired-driving prevention. Check local crash patterns and roadway conditions before selecting sites or measures.
+
+## What the crash records show
+
+Speeding, alcohol, and lighting are established safety concerns [@nhtsa_speeding; @nhtsa_alcohol; @fhwa_lighting]. In these records, severe crashes with alcohol involvement had a higher fatal share in both daylight and darkness (@fig-alcohol-lighting).
 
 ```{r}
 #| label: fig-alcohol-lighting
-#| fig-cap: "Observed shares among severe crashes with daylight or darkness recorded, 2016–2025."
+#| fig-pos: H
+#| fig-cap: "Observed share of severe crashes that were fatal, by alcohol involvement and lighting."
 #| fig-width: 6.8
-#| fig-height: 2.25
+#| fig-height: 1.85
 
 fig_lighting_bars
 ```
 
-## Why this matters for the corridor review
+```{r}
+#| label: tbl-memo-effects
+#| tbl-cap: "Adjusted differences in fatal odds among severe crashes."
 
-NCDOT uses crash records to decide where to investigate. National safety programs track alcohol, speeding, and roadway lighting [@ncdot_crash_data; @nhtsa_alcohol; @nhtsa_speeding; @fhwa_lighting]. In our records, about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 1])` in 100 severe crashes with speeding were fatal, compared with about `r round(100 * speeding_summary$Share[speeding_summary$speeding == 0])` in 100 without recorded speeding.
+memo_effects <- main_terms[match(c("Speeding", "Alcohol involvement"), main_terms$Contrast), ]
+knitr::kable(
+  data.frame(
+    Comparison = c("Recorded speeding vs. no recorded speeding",
+                   "Recorded alcohol involvement vs. none"),
+    `Adjusted difference` = paste0(round(100 * (memo_effects$OR - 1)), "% higher odds"),
+    check.names = FALSE
+  ),
+  format = "pipe", row.names = FALSE, align = c("l", "l")
+)
+```
+
 
 {{< pagebreak >}}
 
-## Use the map to decide where to look closer
+## Use the charts to guide corridor reviews
 
-The map shows what share of recorded severe crashes were fatal in each county. Darker counties had a larger fatal share among those crashes. Counties in gray had fewer than 100 records in the study, so a few crashes could change their share substantially. A high share can flag records to review with local staff. Traffic volumes and the number of crashes on each corridor would give NCDOT the context needed to set priorities.
+Among severe crashes with the same other recorded conditions, alcohol involvement was associated with `r round(100 * (interaction_results$OR[1] - 1))`% higher fatal odds in daylight and `r round(100 * (interaction_results$OR[2] - 1))`% higher fatal odds after dark. The results leave room for a similar association in both settings. Recorded speeding was also associated with higher fatal odds (@tbl-memo-effects), consistent with the observed fatal shares (@fig-speeding).
+
+```{r}
+#| label: fig-speeding
+#| fig-pos: H
+#| fig-cap: "Observed fatal shares among severe crashes with and without recorded speeding."
+#| fig-width: 5.8
+#| fig-height: 1.60
+
+fig_speeding
+```
+
+@fig-county-map shows how the fatal share varied by county. Gray counties had fewer than 100 study records. Where a county stands out, review its crash counts and locations with local staff and check traffic volumes before prioritizing specific corridors.
 
 ```{r}
 #| label: fig-county-map
-#| fig-cap: "Share of recorded severe crashes that were fatal, by county, 2016–2025. City labels provide geographic reference."
-#| fig-width: 6.9
-#| fig-height: 2.50
+#| fig-pos: H
+#| fig-cap: "Share of recorded severe crashes that were fatal, by county, 2016–2025."
+#| fig-width: 6.8
+#| fig-height: 2.20
 
 fig_county_map
 ```
 
-```{r}
-#| label: tbl-speeding
-#| tbl-cap: "Speeding in the records included in the study."
+## Recommended actions
 
-knitr::kable(transmute(speeding_summary, Speeding = if_else(speeding == 1, "Recorded", "Not recorded"),
-                       `Severe crashes` = number(Severe), `Share fatal` = percent(Share)),
-             format = "pipe", row.names = FALSE, align = c("l", "r", "r"))
-```
-
-## What we would do next
-
-1. **Review corridors where speeding or alcohol keeps appearing.** Look at daylight and darkness together first. Then check whether individual corridors have problems concentrated in one setting.
-2. **Bring in traffic counts and roadway details.** Use crash counts, traffic volumes, posted speeds, and lighting inventories to check whether a corridor warrants investigation. Where the share is based on few records, look at the underlying cases with county staff.
-3. **Check the unusually high fatal share in 2016.** Compare how crashes and injuries were recorded across years before interpreting the change as an improvement in safety.
+1. **Review speed-management options.** Ask district engineers to inspect corridors where speeding recurs in severe crash reports. Check posted and observed speeds, then consider speed feedback signs, changes to posted speeds, or design changes where field conditions support them.
+2. **Plan impaired-driving prevention for both lighting conditions.** Ask local safety partners to include daytime and evening outreach. Use recurring patterns in local crash reports to decide where and when to concentrate efforts.
 
 ## How we made the comparison
 
-We used NCDOT records of fatal and serious-injury crashes from 2016 through 2025 [@ncdot_crash_dataset]. We compared the share that ended in death and used a statistical model to account for differences in recorded crash conditions. The records tell us about severity among crashes that were already serious. Estimating risk for all trips or the effect of a safety program would require other data.
+We used NCDOT crash records [@ncdot_crash_dataset] and logistic regression to account for recorded crash conditions and year. All comparisons are among fatal and serious-injury crashes. Estimating risk per trip or policy effects would require other data.
 
 {{< pagebreak >}}
 
@@ -985,6 +1023,8 @@ if (isTRUE(params$export_outputs)) {
   figures <- list(
     alcohol_and_lighting = fig_lighting_bars + labs(title = "Alcohol and fatal crash severity",
       subtitle = "Observed shares among North Carolina severe crashes, 2016–2025"),
+    speeding = fig_speeding + labs(title = "Speeding and fatal crash severity",
+      subtitle = "Observed shares among North Carolina severe crashes, 2016–2025"),
     county_severity = fig_county_map + labs(title = "Where severe crashes were more often fatal",
       subtitle = "Share of recorded severe crashes that were fatal by county, 2016–2025") +
       theme(plot.title = element_text(face = "bold", color = navy, size = 14),
@@ -998,8 +1038,8 @@ if (isTRUE(params$export_outputs)) {
     binned_residuals = fig_residuals + labs(title = "Binned residuals"),
     influence = fig_influence + labs(title = "Leverage and influence in the preferred model")
   )
-  heights <- c(3.2, 3.4, 3.3, 3.3, 4.1, 4.1, 3.25, 3.3)
-  widths <- c(7.6, 8.3, 7.6, 7.6, 5.1, 5.1, 7.6, 7.6)
+  heights <- c(3.2, 2.7, 3.4, 3.3, 3.3, 4.1, 4.1, 3.25, 3.3)
+  widths <- c(7.6, 6.4, 8.3, 7.6, 7.6, 5.1, 5.1, 7.6, 7.6)
   for (i in seq_along(figures)) {
     ggsave(file.path(output_path, paste0(names(figures)[i], ".png")), figures[[i]],
            width = widths[i], height = heights[i], dpi = 170, bg = "white")
